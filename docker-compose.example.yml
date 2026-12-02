@@ -1,0 +1,14 @@
+# Example docker compose for pasted-fork (built from this checkout)
+
+services:
+  pasted:
+    build: .
+    image: pasted-fork:local
+    container_name: "pasted"
+    restart: unless-stopped
+    environment:
+      PASTED_IP_FAMILY: ${PASTED_IP_FAMILY:-any}
+    ports:
+      - "3000:3000"
+    volumes:
+      - "./cache:/usr/local/bin/pasted/cache"

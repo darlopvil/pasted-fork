@@ -1,2 +1,6 @@
 /target
 /cache
+
+# Real deployment config (never committed)
+/docker-compose.yml
+/.env
