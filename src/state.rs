@@ -13,8 +13,8 @@ impl AppState {
         Self { client, db }
     }
 
-    pub fn try_default() -> Result<Self, sled::Error> {
-        let client = Client::new();
+    pub fn try_default() -> Result<Self, Box<dyn std::error::Error>> {
+        let client = Client::for_provider("pastebin")?;
         let db = Config::default()
             .path("cache")
             .flush_every_ms(Some(1000))

@@ -23,7 +23,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 sled = { version = "0.34.7", default-features = false }
 tera = { version = "2.4.0", default-features = false, features = ["glob_fs"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal"] }
-ureq = { version = "3.5.2", features = ["cookies"] }
+ureq = { version = "3.5.2", features = ["cookies", "socks-proxy"] }
 include_dir = { version = "0.7.4", optional = true }
 
 [profile.release]
