@@ -9,10 +9,9 @@ use crate::providers;
 pub mod error;
 pub mod gone;
 pub mod info;
+pub mod links;
 mod public;
 pub mod render;
-// Not used by Pastebin; the providers that follow rely on it.
-#[allow(dead_code)]
 pub mod unsupported;
 
 pub fn router(db: Db) -> Result<Router, Box<dyn std::error::Error>> {

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Links{% endblock title %}
+
+{% block head %}
+{{ super() }}
+<style>
+    .links {
+        padding: 2rem;
+        max-width: 800px;
+        margin: 0 auto;
+    }
+    .links ol {
+        line-height: 1.8;
+        word-break: break-all;
+    }
+</style>
+{% endblock head %}
+
+{% block content %}
+<div class="links">
+    <h1>{{ links | length }} link{% if links | length != 1 %}s{% endif %} from {{ service }}</h1>
+    <ol>
+        {% for link in links %}
+        <li><a href="{{ link }}" rel="noreferrer noopener">{{ link }}</a></li>
+        {% endfor %}
+    </ol>
+    <p><a href="{{ original_url }}" rel="noreferrer noopener">Open the original on {{ service }}</a></p>
+</div>
+{% endblock content %}

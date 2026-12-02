@@ -1,6 +1,7 @@
 use axum::http::Response;
+use axum_extra::extract::cookie::Cookie;
 use scraper::Html;
-use std::{env, fmt, time::Duration};
+use std::{env, fmt, sync::Mutex, time::Duration};
 use ureq::{Agent, Body, Proxy, config::IpFamily};
 
 #[derive(Clone)]
@@ -89,10 +90,15 @@ impl Client {
         F: FnOnce(&Agent) -> Result<T, ClientError> + Send + 'static,
         T: Send + 'static,
     {
-        let agent = self.agent.clone();
-        tokio::task::spawn_blocking(move || call(&agent))
-            .await
-            .map_err(|e| ClientError::IoError(std::io::Error::other(e)))?
+        on_blocking_pool(self.agent.clone(), call).await
+    }
+
+    /// Starts a [`Session`] holding only the given cookies.
+    pub fn session(&self, cookies: Vec<(String, String)>) -> Session {
+        Session {
+            agent: Agent::new_with_config(self.agent.config().clone()),
+            cookies: Mutex::new(cookies),
+        }
     }
 
     pub async fn post_response(
@@ -150,6 +156,146 @@ impl Client {
     }
 }
 
+async fn on_blocking_pool<T, F>(agent: Agent, call: F) -> Result<T, ClientError>
+where
+    F: FnOnce(&Agent) -> Result<T, ClientError> + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(move || call(&agent))
+        .await
+        .map_err(|e| ClientError::IoError(std::io::Error::other(e)))?
+}
+
+/// An upstream answer kept whole, whatever its status.
+pub struct Reply {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+}
+
+impl Reply {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    pub fn is_redirect(&self) -> bool {
+        (300..400).contains(&self.status)
+    }
+}
+
+/// The cookies of one visitor with one upstream site. A [`Client`]'s cookie
+/// jar is shared by every visitor; a session starts with only the cookies it
+/// is given and keeps the ones upstream sets, so a captcha solved by one
+/// visitor never unlocks anything for another.
+///
+/// Cookies are handled here instead of in ureq's jar, which silently drops
+/// names it considers invalid, such as PHP's `flag[id]`. Every cookie goes
+/// with every request, so a session must only talk to one site.
+pub struct Session {
+    agent: Agent,
+    cookies: Mutex<Vec<(String, String)>>,
+}
+
+impl Session {
+    pub async fn get(&self, url: &str) -> Result<Reply, ClientError> {
+        let url = url.to_owned();
+        self.send(move |agent, cookie| match cookie {
+            Some(cookie) => agent.get(&url).header("Cookie", cookie).call(),
+            None => agent.get(&url).call(),
+        })
+        .await
+    }
+
+    pub async fn post_form(
+        &self,
+        url: &str,
+        form: Vec<(String, String)>,
+    ) -> Result<Reply, ClientError> {
+        let url = url.to_owned();
+        self.send(move |agent, cookie| match cookie {
+            Some(cookie) => agent.post(&url).header("Cookie", cookie).send_form(form),
+            None => agent.post(&url).send_form(form),
+        })
+        .await
+    }
+
+    /// The current cookies, to carry them to the visitor's next request.
+    pub fn cookies(&self) -> Vec<(String, String)> {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(String, String)>> {
+        self.cookies
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    async fn send<F>(&self, call: F) -> Result<Reply, ClientError>
+    where
+        F: FnOnce(&Agent, Option<String>) -> Result<Response<Body>, ureq::Error> + Send + 'static,
+    {
+        let cookie = {
+            let cookies = self.lock();
+            (!cookies.is_empty()).then(|| {
+                cookies
+                    .iter()
+                    .map(|(name, value)| format!("{name}={value}"))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+        };
+        let (reply, set_cookies) = on_blocking_pool(self.agent.clone(), move |agent| {
+            let response = call(agent, cookie);
+            // Cookies travel in `self.cookies`; keep the agent's own jar empty
+            // so it never adds any of its own.
+            agent.cookie_jar_lock().clear();
+            let mut response = response?;
+            let set_cookies: Vec<String> = response
+                .headers()
+                .get_all("set-cookie")
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(str::to_owned)
+                .collect();
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            let reply = Reply {
+                status: response.status().as_u16(),
+                content_type,
+                body: response.body_mut().read_to_vec()?,
+            };
+            Ok((reply, set_cookies))
+        })
+        .await?;
+
+        let mut cookies = self.lock();
+        for header in &set_cookies {
+            apply_set_cookie(&mut cookies, header);
+        }
+        Ok(reply)
+    }
+}
+
+/// Applies a `Set-Cookie` header: keeps the cookie, or forgets it when it
+/// arrives already expired, which is how sites delete cookies.
+fn apply_set_cookie(cookies: &mut Vec<(String, String)>, header: &str) {
+    let Ok(cookie) = Cookie::parse(header) else {
+        return;
+    };
+    let now = chrono::Utc::now().timestamp();
+    let expired = cookie.max_age().is_some_and(|age| age.whole_seconds() <= 0)
+        || cookie
+            .expires_datetime()
+            .is_some_and(|at| at.unix_timestamp() <= now);
+    cookies.retain(|(name, _)| name != cookie.name());
+    if !expired {
+        cookies.push((cookie.name().to_owned(), cookie.value().to_owned()));
+    }
+}
+
 /// Proxy configured for a provider: `PASTED_PROXY_<PROVIDER>` wins over
 /// `PASTED_PROXY`, and an empty value means "connect directly". `None` means
 /// neither is set, so ureq's defaults apply (`ALL_PROXY`, `HTTPS_PROXY`,
@@ -176,6 +322,28 @@ fn ip_family_from_env() -> IpFamily {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_cookie_keeps_php_array_names_and_forgets_deleted_ones() {
+        let mut cookies = vec![
+            ("PHPSESSID".to_string(), "abc".to_string()),
+            ("Cookie_UserId".to_string(), "1".to_string()),
+        ];
+        apply_set_cookie(&mut cookies, "flag[10jscgo3rqihp]=1; path=/");
+        apply_set_cookie(
+            &mut cookies,
+            "Cookie_UserId=deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT; Max-Age=0; path=/",
+        );
+        apply_set_cookie(&mut cookies, "PHPSESSID=def; path=/; HttpOnly");
+        apply_set_cookie(&mut cookies, "old=1; expires=Thu, 01 Jan 1970 00:00:01 GMT");
+        assert_eq!(
+            cookies,
+            vec![
+                ("flag[10jscgo3rqihp]".to_string(), "1".to_string()),
+                ("PHPSESSID".to_string(), "def".to_string()),
+            ]
+        );
+    }
     use std::collections::HashMap;
 
     fn lookup(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
