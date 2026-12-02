@@ -1,13 +1,11 @@
-use state::AppState;
 use std::env;
 use tokio::net::TcpListener;
 
 mod client;
-mod constants;
-mod parsers;
-mod routes;
+mod providers;
 mod state;
 mod templates;
+mod web;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -15,17 +13,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let host = env::var("HOST").unwrap_or("0.0.0.0".to_string());
     let addr = format!("{}:{}", host, port);
 
-    routes::info::DEPLOY_DATE.get_or_init(|| chrono::Local::now().to_rfc2822());
+    web::info::DEPLOY_DATE.get_or_init(|| chrono::Local::now().to_rfc2822());
 
-    let state = match AppState::try_default() {
-        Ok(state) => state,
+    let db = match state::open_db() {
+        Ok(db) => db,
         Err(e) => {
-            eprintln!("Failed to initialize application state: {}", e);
+            eprintln!("Failed to open the cache database: {}", e);
             return Err(e.into());
         }
     };
 
-    let app = routes::get_router(state);
+    let app = match web::router(db) {
+        Ok(app) => app,
+        Err(e) => {
+            eprintln!("Failed to initialize application state: {}", e);
+            return Err(e);
+        }
+    };
 
     let listener = match TcpListener::bind(&addr).await {
         Ok(listener) => listener,

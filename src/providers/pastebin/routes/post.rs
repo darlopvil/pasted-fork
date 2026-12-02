@@ -4,9 +4,12 @@ use axum::{
 use serde::Deserialize;
 use tera::Context;
 
-use crate::{constants::URL, parsers::paste, state::AppState, templates::TEMPLATES};
-
-use super::error::{self, Error, ErrorSource, create_fallback_response, render_error};
+use crate::{
+    providers::pastebin::{constants::URL, parsers::paste},
+    state::AppState,
+    templates::TEMPLATES,
+    web::error::{self, Error, ErrorSource, create_fallback_response, render_error},
+};
 
 #[derive(Deserialize)]
 struct Post {
@@ -28,7 +31,7 @@ pub fn get_router(state: AppState) -> Router {
 
 async fn post() -> Result<Response<Body>, Response<Body>> {
     TEMPLATES
-        .render("post.html", &Context::new())
+        .render("pastebin/post.html", &Context::new())
         .map(|html| {
             Response::builder()
                 .status(200)

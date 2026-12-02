@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Can't be shown here{% endblock title %}
+
+{% block head %}
+{{ super() }}
+<style>
+    .unsupported {
+        padding: 2rem;
+        max-width: 800px;
+        margin: 0 auto;
+        border-left: 4px solid #ff9800;
+    }
+    .unsupported .reason {
+        margin: 1rem 0;
+    }
+</style>
+{% endblock head %}
+
+{% block content %}
+<div class="unsupported">
+    <h1>This {{ service }} content can't be shown here</h1>
+    <p class="reason">{{ reason }}</p>
+    <h3><a href="{{ original_url }}" rel="noreferrer noopener">Open it on {{ service }}</a></h3>
+</div>
+{% endblock content %}

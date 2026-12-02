@@ -1,10 +1,11 @@
 use axum::{Json, Router, body::Body, extract::State, response::Response, routing};
 use serde::{Deserialize, Serialize};
+use sled::Db;
 use std::sync::OnceLock;
 use tera::Context;
 
 use super::error::{Error, create_fallback_response, render_error};
-use crate::{state::AppState, templates::TEMPLATES};
+use crate::templates::TEMPLATES;
 
 pub static DEPLOY_DATE: OnceLock<String> = OnceLock::new();
 
@@ -21,7 +22,7 @@ struct InstanceInfo {
     static_templates: bool,
 }
 
-fn get_info(state: AppState) -> InstanceInfo {
+fn get_info(db: &Db) -> InstanceInfo {
     // let commit = include_str!("../../.git/FETCH_HEAD")
     //     .lines()
     //     .next()
@@ -44,7 +45,7 @@ fn get_info(state: AppState) -> InstanceInfo {
         version: env!("CARGO_PKG_VERSION"),
         name: env!("CARGO_PKG_NAME"),
         is_release: !cfg!(debug_assertions),
-        db_size: state.db.size_on_disk().unwrap_or(0),
+        db_size: db.size_on_disk().unwrap_or(0),
         action_name: env!("ACTION_NAME"),
         commit,
         build_date,
@@ -53,15 +54,15 @@ fn get_info(state: AppState) -> InstanceInfo {
     }
 }
 
-pub fn get_router(state: AppState) -> Router {
+pub fn get_router(db: Db) -> Router {
     Router::new()
         .route("/", routing::get(info))
         .route("/json", routing::get(info_json))
-        .with_state(state)
+        .with_state(db)
 }
 
-async fn info(State(state): State<AppState>) -> Result<Response<Body>, Response<Body>> {
-    let info = get_info(state);
+async fn info(State(db): State<Db>) -> Result<Response<Body>, Response<Body>> {
+    let info = get_info(&db);
     let context = match Context::from_serialize(&info) {
         Ok(ctx) => ctx,
         Err(e) => return Err(render_error(Error::from(e))),
@@ -82,7 +83,7 @@ async fn info(State(state): State<AppState>) -> Result<Response<Body>, Response<
         .map_err(|e| render_error(Error::from(e)))
 }
 
-async fn info_json(State(state): State<AppState>) -> Result<Json<InstanceInfo>, Response<Body>> {
-    let info = get_info(state);
+async fn info_json(State(db): State<Db>) -> Result<Json<InstanceInfo>, Response<Body>> {
+    let info = get_info(&db);
     Ok(Json(info))
 }

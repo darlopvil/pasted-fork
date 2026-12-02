@@ -7,24 +7,36 @@ use tera::{Error, Kwargs, State, Tera, Value};
 pub static BANNER: Lazy<String> = Lazy::new(|| env::var("BANNER").unwrap_or_default());
 
 #[cfg(feature = "include_templates")]
-use include_dir::include_dir;
+use include_dir::{Dir, DirEntry, include_dir};
+
+/// Every file under the embedded templates directory, subfolders included,
+/// named by its path relative to `templates/` (e.g. `pastebin/view.html`).
+#[cfg(feature = "include_templates")]
+fn embedded_templates(dir: &'static Dir<'static>, out: &mut Vec<(&'static str, &'static str)>) {
+    for entry in dir.entries() {
+        match entry {
+            DirEntry::Dir(subdir) => embedded_templates(subdir, out),
+            DirEntry::File(file) => {
+                if let (Some(name), Ok(content)) =
+                    (file.path().to_str(), std::str::from_utf8(file.contents()))
+                {
+                    out.push((name, content));
+                }
+            }
+        }
+    }
+}
 
 pub static TEMPLATES: Lazy<Tera> = Lazy::new(|| {
     #[cfg(feature = "include_templates")]
     let tera = {
-        let dir = include_dir!("templates");
+        static DIR: Dir<'static> = include_dir!("templates");
         let mut tera = Tera::default();
 
         register_custom(&mut tera);
 
-        let templates = dir
-            .files()
-            .filter_map(|file| {
-                let name = file.path().to_str()?;
-                let content = std::str::from_utf8(file.contents()).ok()?;
-                Some((name, content))
-            })
-            .collect::<Vec<_>>();
+        let mut templates = Vec::new();
+        embedded_templates(&DIR, &mut templates);
 
         match tera.add_raw_templates(templates) {
             Ok(_) => tera,

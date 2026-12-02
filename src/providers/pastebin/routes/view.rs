@@ -1,11 +1,16 @@
 use crate::{
-    constants::URL,
-    parsers::{
-        FromHtml as _,
-        paste::{self, Paste},
+    providers::pastebin::{
+        constants::URL,
+        parsers::{
+            FromHtml as _,
+            paste::{self, Paste},
+        },
     },
     state::AppState,
-    templates::TEMPLATES,
+    web::{
+        error::{self, Error as PasteError, ErrorSource},
+        render::{create_html_response, safe_render_template},
+    },
 };
 use axum::{
     Form, Json, Router,
@@ -15,29 +20,6 @@ use axum::{
     routing,
 };
 use serde::{Deserialize, Serialize};
-use tera::Context;
-
-use super::error::{self, AppError, Error as PasteError, ErrorSource};
-
-// Helper function to render templates safely
-fn safe_render_template<T: serde::Serialize>(
-    template_name: &str,
-    context: &T,
-) -> Result<String, AppError> {
-    let ctx = Context::from_serialize(context).map_err(AppError::Template)?;
-    TEMPLATES
-        .render(template_name, &ctx)
-        .map_err(AppError::Template)
-}
-
-// Helper function to create HTML responses
-fn create_html_response(content: String, status: u16) -> Result<Response<Body>, AppError> {
-    Response::builder()
-        .status(status)
-        .header("Content-Type", "text/html")
-        .body(Body::from(content))
-        .map_err(|e| AppError::Server(format!("Failed to build response: {}", e)))
-}
 
 // Helper function to safely parse paste from HTML
 fn parse_paste_safe(dom: &scraper::Html) -> Result<Paste, Response<Body>> {
@@ -152,7 +134,7 @@ async fn view_print(State(state): State<AppState>, Path(id): Path<String>) -> im
                 Ok(p) => p,
                 Err(e) => return e,
             };
-            match safe_render_template("print.html", &paste) {
+            match safe_render_template("pastebin/print.html", &paste) {
                 Ok(rendered) => match create_html_response(rendered, 200) {
                     Ok(response) => response,
                     Err(app_err) => error::render_error(PasteError::from(app_err)),
@@ -173,7 +155,7 @@ async fn view_clone(State(state): State<AppState>, Path(id): Path<String>) -> im
                 Ok(p) => p,
                 Err(e) => return e,
             };
-            match safe_render_template("post.html", &paste) {
+            match safe_render_template("pastebin/post.html", &paste) {
                 Ok(rendered) => match create_html_response(rendered, 200) {
                     Ok(response) => response,
                     Err(app_err) => error::render_error(PasteError::from(app_err)),
@@ -187,7 +169,7 @@ async fn view_clone(State(state): State<AppState>, Path(id): Path<String>) -> im
 
 async fn view_embed(Path(id): Path<String>) -> impl IntoResponse {
     let page = Page { id };
-    match safe_render_template("embed.html", &page) {
+    match safe_render_template("pastebin/embed.html", &page) {
         Ok(rendered) => match create_html_response(rendered, 200) {
             Ok(response) => response,
             Err(app_err) => error::render_error(PasteError::from(app_err)),
@@ -205,7 +187,7 @@ async fn view_embed_js(State(state): State<AppState>, Path(id): Path<String>) ->
                 Ok(p) => p,
                 Err(e) => return e,
             };
-            match safe_render_template("embed_iframe.html", &paste) {
+            match safe_render_template("pastebin/embed_iframe.html", &paste) {
                 Ok(rendered) => {
                     let js_content =
                         format!("document.write('{}');", rendered.replace('\'', "\\'"));
@@ -241,7 +223,7 @@ async fn view_embed_iframe(
                 Ok(p) => p,
                 Err(e) => return e,
             };
-            match safe_render_template("embed_iframe.html", &paste) {
+            match safe_render_template("pastebin/embed_iframe.html", &paste) {
                 Ok(rendered) => match create_html_response(rendered, 200) {
                     Ok(response) => response,
                     Err(app_err) => error::render_error(PasteError::from(app_err)),
@@ -283,7 +265,7 @@ async fn view_locked(
                 Ok(p) => p,
                 Err(e) => return e,
             };
-            match safe_render_template("view.html", &paste) {
+            match safe_render_template("pastebin/view.html", &paste) {
                 Ok(rendered) => match create_html_response(rendered, 200) {
                     Ok(response) => response,
                     Err(app_err) => error::render_error(PasteError::from(app_err)),
@@ -306,13 +288,13 @@ async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl Int
             id,
             burn: paste::is_burn(&dom),
         };
-        match safe_render_template("locked.html", &lock_screen) {
+        match safe_render_template("pastebin/locked.html", &lock_screen) {
             Ok(content) => content,
             Err(app_err) => return error::render_error(PasteError::from(app_err)),
         }
     } else if paste::is_burn(&dom) {
         let page = Page { id };
-        match safe_render_template("burn.html", &page) {
+        match safe_render_template("pastebin/burn.html", &page) {
             Ok(content) => content,
             Err(app_err) => return error::render_error(PasteError::from(app_err)),
         }
@@ -321,7 +303,7 @@ async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl Int
             Ok(p) => p,
             Err(e) => return e,
         };
-        match safe_render_template("view.html", &paste) {
+        match safe_render_template("pastebin/view.html", &paste) {
             Ok(content) => content,
             Err(app_err) => return error::render_error(PasteError::from(app_err)),
         }

@@ -2,7 +2,7 @@ use once_cell::sync::Lazy;
 use scraper::{ElementRef, Html, Selector};
 use serde::Serialize;
 
-use crate::constants::URL;
+use crate::providers::pastebin::constants::URL;
 
 use super::utils::{safe_attr_content, safe_parse_number, safe_select, safe_text_content};
 use super::{FromElement, FromHtml, parse_date_or_default};

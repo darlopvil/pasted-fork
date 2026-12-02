@@ -1,40 +1,20 @@
+use crate::{
+    providers::pastebin::{
+        constants::URL,
+        parsers::{FromHtml, archive::ArchivePage},
+    },
+    state::AppState,
+    web::{
+        error::{self, Error as PasteError},
+        render::{create_html_response, safe_render_template},
+    },
+};
 use axum::{
     Json, Router,
-    body::Body,
     extract::{Path, State},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     routing,
 };
-use tera::Context;
-
-use crate::{
-    constants::URL,
-    parsers::{FromHtml, archive::ArchivePage},
-    state::AppState,
-    templates::TEMPLATES,
-};
-
-use super::error::{self, AppError, Error as PasteError};
-
-// Helper function to render templates safely
-fn safe_render_template<T: serde::Serialize>(
-    template_name: &str,
-    context: &T,
-) -> Result<String, AppError> {
-    let ctx = Context::from_serialize(context).map_err(AppError::Template)?;
-    TEMPLATES
-        .render(template_name, &ctx)
-        .map_err(AppError::Template)
-}
-
-// Helper function to create HTML responses
-fn create_html_response(content: String, status: u16) -> Result<Response<Body>, AppError> {
-    Response::builder()
-        .status(status)
-        .header("Content-Type", "text/html")
-        .body(Body::from(content))
-        .map_err(|e| AppError::Server(format!("Failed to build response: {}", e)))
-}
 
 pub fn get_router(state: AppState) -> Router {
     Router::new()
@@ -69,7 +49,7 @@ async fn archive(State(state): State<AppState>, format: Option<Path<String>>) ->
                     ));
                 }
             };
-            match safe_render_template("archive.html", &archive_page) {
+            match safe_render_template("pastebin/archive.html", &archive_page) {
                 Ok(rendered) => match create_html_response(rendered, 200) {
                     Ok(response) => response,
                     Err(app_err) => error::render_error(PasteError::from(app_err)),

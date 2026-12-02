@@ -7,9 +7,11 @@ use axum::{
     routing,
 };
 
-use crate::{constants::URL, state::AppState};
-
-use super::error::{Error, ErrorSource, render_error};
+use crate::{
+    providers::pastebin::constants::URL,
+    state::AppState,
+    web::error::{Error, ErrorSource, render_error},
+};
 
 pub fn get_router(state: AppState) -> Router {
     Router::new()
@@ -160,7 +162,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_icon() {
-        let state = AppState::try_default().expect("Failed to open icon cache");
+        let state = AppState::new(
+            crate::client::Client::for_provider("pastebin").expect("client"),
+            crate::state::open_db().expect("Failed to open icon cache"),
+        );
         let response = icon(
             State(state.clone()),
             Path((

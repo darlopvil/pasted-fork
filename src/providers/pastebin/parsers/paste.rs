@@ -3,7 +3,7 @@ use once_cell::sync::Lazy;
 use scraper::{ElementRef, Html, Selector, selectable::Selectable};
 use serde::Serialize;
 
-use crate::constants::URL;
+use crate::providers::pastebin::constants::URL;
 
 use super::utils::{safe_attr_content, safe_parse_number, safe_select};
 use super::{FromElement, FromHtml, parse_date_or_default, user::SimpleUser};
@@ -369,7 +369,7 @@ pub fn is_burn(dom: &Html) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parsers::parse_date;
+    use crate::providers::pastebin::parsers::parse_date;
 
     #[test]
     fn test_parse_size_from_container_header() {
