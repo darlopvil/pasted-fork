@@ -1,0 +1,11 @@
+# Only what the build needs goes into the context.
+.git
+.github
+target
+cache
+docker-compose.yml
+docker-compose.*.yml
+!docker-compose.example.yml
+.env
+*.md
+imgs
