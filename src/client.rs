@@ -53,44 +53,70 @@ impl Client {
         }
     }
 
-    pub fn get_response(&self, url: &str) -> Result<Response<Body>, ClientError> {
-        Ok(self.agent.get(url).call()?)
+    /// Runs a blocking `ureq` call on tokio's blocking thread pool, so slow
+    /// upstream responses never stall the async runtime's worker threads.
+    async fn run_blocking<T, F>(&self, call: F) -> Result<T, ClientError>
+    where
+        F: FnOnce(&Agent) -> Result<T, ClientError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let agent = self.agent.clone();
+        tokio::task::spawn_blocking(move || call(&agent))
+            .await
+            .map_err(|e| ClientError::IoError(std::io::Error::other(e)))?
     }
 
-    pub fn post_response(
+    pub async fn post_response(
         &self,
         url: &str,
         form: Vec<(String, String)>,
     ) -> Result<Response<Body>, ClientError> {
-        Ok(self.agent.post(url).send_form(form)?)
+        let url = url.to_owned();
+        self.run_blocking(move |agent| Ok(agent.post(&url).send_form(form)?))
+            .await
     }
 
-    pub fn get_string(&self, url: &str) -> Result<String, ClientError> {
-        let mut response = self.get_response(url)?;
-        Ok(response.body_mut().read_to_string()?)
+    pub async fn get_string(&self, url: &str) -> Result<String, ClientError> {
+        let url = url.to_owned();
+        self.run_blocking(move |agent| Ok(agent.get(&url).call()?.body_mut().read_to_string()?))
+            .await
     }
 
-    pub fn post_string(
+    pub async fn post_string(
         &self,
         url: &str,
         form: Vec<(String, String)>,
     ) -> Result<String, ClientError> {
-        let mut response = self.post_response(url, form)?;
-        Ok(response.body_mut().read_to_string()?)
+        let url = url.to_owned();
+        self.run_blocking(move |agent| {
+            Ok(agent
+                .post(&url)
+                .send_form(form)?
+                .body_mut()
+                .read_to_string()?)
+        })
+        .await
     }
 
-    pub fn get_bytes(&self, url: &str) -> Result<Vec<u8>, ClientError> {
-        let data = self.agent.get(url).call()?.body_mut().read_to_vec()?;
-
-        Ok(data)
+    pub async fn get_bytes(&self, url: &str) -> Result<Vec<u8>, ClientError> {
+        let url = url.to_owned();
+        self.run_blocking(move |agent| Ok(agent.get(&url).call()?.body_mut().read_to_vec()?))
+            .await
     }
 
-    pub fn get_html(&self, url: &str) -> Result<Html, ClientError> {
-        self.get_string(url).map(|s| Html::parse_document(&s))
+    // `Html` is not `Send`, so the document is downloaded on the blocking pool
+    // and parsed here.
+    pub async fn get_html(&self, url: &str) -> Result<Html, ClientError> {
+        self.get_string(url).await.map(|s| Html::parse_document(&s))
     }
 
-    pub fn post_html(&self, url: &str, form: Vec<(String, String)>) -> Result<Html, ClientError> {
+    pub async fn post_html(
+        &self,
+        url: &str,
+        form: Vec<(String, String)>,
+    ) -> Result<Html, ClientError> {
         self.post_string(url, form)
+            .await
             .map(|s| Html::parse_document(&s))
     }
 }
@@ -111,23 +137,10 @@ fn ip_family_from_env() -> IpFamily {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_client() {
+    #[tokio::test]
+    async fn test_get_string() {
         let client = Client::new();
-        // Test should handle network failures gracefully
-        match client.get_response("https://pastebin.com") {
-            Ok(response) => assert_eq!(response.status(), 200),
-            Err(_) => {
-                // Network failures are acceptable in tests
-                println!("Network request failed (expected in some environments)");
-            }
-        }
-    }
-
-    #[test]
-    fn test_get_string() {
-        let client = Client::new();
-        match client.get_string("https://pastebin.com") {
+        match client.get_string("https://pastebin.com").await {
             Ok(response) => assert!(response.contains("Pastebin.com")),
             Err(_) => {
                 // Network failures are acceptable in tests
@@ -136,10 +149,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_get_bytes() {
+    #[tokio::test]
+    async fn test_get_bytes() {
         let client = Client::new();
-        match client.get_bytes("https://pastebin.com") {
+        match client.get_bytes("https://pastebin.com").await {
             Ok(response) => assert!(!response.is_empty()),
             Err(_) => {
                 // Network failures are acceptable in tests

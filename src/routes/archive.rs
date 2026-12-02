@@ -55,7 +55,7 @@ fn get_url(format: Option<Path<String>>) -> String {
 }
 
 async fn archive(State(state): State<AppState>, format: Option<Path<String>>) -> impl IntoResponse {
-    let dom = state.client.get_html(&get_url(format));
+    let dom = state.client.get_html(&get_url(format)).await;
 
     match dom {
         Ok(dom) => {
@@ -85,7 +85,7 @@ async fn archive_json(
     State(state): State<AppState>,
     format: Option<Path<String>>,
 ) -> impl IntoResponse {
-    match state.client.get_html(&get_url(format)) {
+    match state.client.get_html(&get_url(format)).await {
         Ok(dom) => match ArchivePage::from_html(&dom) {
             Ok(archive_page) => Json(archive_page).into_response(),
             Err(e) => error::render_error(error::Error::new(

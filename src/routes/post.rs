@@ -47,12 +47,14 @@ async fn post_create(
     State(state): State<AppState>,
     Form(data): Form<Post>,
 ) -> Result<Response<Body>, Response<Body>> {
+    // Extract the token in a single expression: `Html` is not `Send`, so the
+    // parsed page must be dropped before the next `.await`.
     let csrf = state
         .client
         .get_html(format!("{URL}/").as_str())
+        .await
+        .map(|dom| paste::get_csrftoken(&dom).unwrap_or_default())
         .map_err(error::construct_error)?;
-
-    let csrf = paste::get_csrftoken(&csrf).unwrap_or_default();
 
     let form: Vec<(String, String)> = vec![
         ("_csrf-frontend".to_string(), csrf),
@@ -84,6 +86,7 @@ async fn post_create(
     let response = state
         .client
         .post_response(format!("{URL}/").as_str(), form)
+        .await
         .map_err(error::construct_error)?;
 
     let paste_id = response

@@ -44,7 +44,7 @@ pub fn get_router(state: AppState) -> Router {
 }
 
 async fn user(State(state): State<AppState>, Path(username): Path<String>) -> impl IntoResponse {
-    let dom = state.client.get_html(&format!("{URL}/u/{username}"));
+    let dom = state.client.get_html(&format!("{URL}/u/{username}")).await;
     match dom {
         Ok(dom) => {
             let user = match User::from_html(&dom) {
@@ -76,6 +76,7 @@ async fn json_user(
     let dom = state
         .client
         .get_html(&format!("{URL}/u/{username}"))
+        .await
         .map_err(error::construct_error)?;
 
     let user = User::from_html(&dom).map_err(|e| {

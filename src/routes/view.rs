@@ -81,7 +81,10 @@ pub fn get_router(state: AppState) -> Router {
 }
 
 async fn view_raw(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    let content = state.client.get_string(format!("{URL}/raw/{id}").as_str());
+    let content = state
+        .client
+        .get_string(format!("{URL}/raw/{id}").as_str())
+        .await;
 
     match content {
         Ok(content) => match Response::builder()
@@ -101,7 +104,7 @@ async fn view_raw(State(state): State<AppState>, Path(id): Path<String>) -> impl
 }
 
 async fn view_json(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    match state.client.get_html(format!("{URL}/{id}").as_str()) {
+    match state.client.get_html(format!("{URL}/{id}").as_str()).await {
         Ok(dom) => {
             let paste = match parse_paste_safe(&dom) {
                 Ok(p) => p,
@@ -114,7 +117,10 @@ async fn view_json(State(state): State<AppState>, Path(id): Path<String>) -> imp
 }
 
 async fn view_download(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    let content = state.client.get_string(format!("{URL}/raw/{id}").as_str());
+    let content = state
+        .client
+        .get_string(format!("{URL}/raw/{id}").as_str())
+        .await;
 
     match content {
         Ok(content) => match Response::builder()
@@ -138,7 +144,7 @@ async fn view_download(State(state): State<AppState>, Path(id): Path<String>) ->
 }
 
 async fn view_print(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    let dom = state.client.get_html(format!("{URL}/{id}").as_str());
+    let dom = state.client.get_html(format!("{URL}/{id}").as_str()).await;
 
     match dom {
         Ok(dom) => {
@@ -159,7 +165,7 @@ async fn view_print(State(state): State<AppState>, Path(id): Path<String>) -> im
 }
 
 async fn view_clone(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    let dom = state.client.get_html(format!("{URL}/{id}").as_str());
+    let dom = state.client.get_html(format!("{URL}/{id}").as_str()).await;
 
     match dom {
         Ok(dom) => {
@@ -191,7 +197,7 @@ async fn view_embed(Path(id): Path<String>) -> impl IntoResponse {
 }
 
 async fn view_embed_js(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    let dom = state.client.get_html(format!("{URL}/{id}").as_str());
+    let dom = state.client.get_html(format!("{URL}/{id}").as_str()).await;
 
     match dom {
         Ok(dom) => {
@@ -227,7 +233,7 @@ async fn view_embed_iframe(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    let dom = state.client.get_html(format!("{URL}/{id}").as_str());
+    let dom = state.client.get_html(format!("{URL}/{id}").as_str()).await;
 
     match dom {
         Ok(dom) => {
@@ -252,7 +258,7 @@ async fn view_locked(
     Path(id): Path<String>,
     Form(data): Form<Unlock>,
 ) -> impl IntoResponse {
-    let csrf = match state.client.get_html(format!("{URL}/{id}").as_str()) {
+    let csrf = match state.client.get_html(format!("{URL}/{id}").as_str()).await {
         Ok(dom) => paste::get_csrftoken(&dom).unwrap_or_default(),
         Err(err) => return error::construct_error(err),
     };
@@ -266,7 +272,10 @@ async fn view_locked(
         ("is_burn".to_string(), "1".to_string()),
     ];
 
-    let dom = state.client.post_html(format!("{URL}/{id}").as_str(), form);
+    let dom = state
+        .client
+        .post_html(format!("{URL}/{id}").as_str(), form)
+        .await;
 
     match dom {
         Ok(dom) => {
@@ -287,7 +296,7 @@ async fn view_locked(
 }
 
 async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    let dom = match state.client.get_html(format!("{URL}/{id}").as_str()) {
+    let dom = match state.client.get_html(format!("{URL}/{id}").as_str()).await {
         Ok(dom) => dom,
         Err(err) => return error::construct_error(err),
     };

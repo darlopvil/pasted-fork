@@ -66,6 +66,7 @@ async fn icon(
                     match state
                         .client
                         .get_bytes(format!("{URL}/cache/img/{path}.jpg").as_str())
+                        .await
                     {
                         Ok(icon_data) => {
                             let save_icon = icon_data.clone();
@@ -96,6 +97,7 @@ async fn icon(
             match state
                 .client
                 .get_bytes(format!("{URL}/cache/img/{path}.jpg").as_str())
+                .await
             {
                 Ok(icon_data) => {
                     let save_icon = icon_data.clone();
