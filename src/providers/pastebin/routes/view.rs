@@ -1,4 +1,5 @@
 use crate::{
+    client::ClientError,
     providers::pastebin::{
         constants::URL,
         parsers::{
@@ -9,6 +10,7 @@ use crate::{
     state::AppState,
     web::{
         error::{self, Error as PasteError, ErrorSource},
+        gone::{self, Gone},
         render::{create_html_response, safe_render_template},
     },
 };
@@ -30,6 +32,19 @@ fn parse_paste_safe(dom: &scraper::Html) -> Result<Paste, Response<Body>> {
             ErrorSource::Internal,
         ))
     })
+}
+
+// Pastebin answers 404 for pastes that were deleted, removed or expired.
+fn upstream_error(err: ClientError, id: &str) -> Response<Body> {
+    if err.is_not_found() {
+        gone::render(&Gone {
+            service: "Pastebin",
+            what: "paste",
+            original_url: format!("{URL}/{id}"),
+        })
+    } else {
+        error::construct_error(err)
+    }
 }
 
 #[derive(Serialize)]
@@ -81,7 +96,7 @@ async fn view_raw(State(state): State<AppState>, Path(id): Path<String>) -> impl
                 ErrorSource::Internal,
             )),
         },
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
@@ -94,7 +109,7 @@ async fn view_json(State(state): State<AppState>, Path(id): Path<String>) -> imp
             };
             Json(paste).into_response()
         }
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
@@ -121,7 +136,7 @@ async fn view_download(State(state): State<AppState>, Path(id): Path<String>) ->
                 ErrorSource::Internal,
             )),
         },
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
@@ -142,7 +157,7 @@ async fn view_print(State(state): State<AppState>, Path(id): Path<String>) -> im
                 Err(app_err) => error::render_error(PasteError::from(app_err)),
             }
         }
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
@@ -163,7 +178,7 @@ async fn view_clone(State(state): State<AppState>, Path(id): Path<String>) -> im
                 Err(app_err) => error::render_error(PasteError::from(app_err)),
             }
         }
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
@@ -207,7 +222,7 @@ async fn view_embed_js(State(state): State<AppState>, Path(id): Path<String>) ->
                 Err(app_err) => error::render_error(PasteError::from(app_err)),
             }
         }
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
@@ -231,7 +246,7 @@ async fn view_embed_iframe(
                 Err(app_err) => error::render_error(PasteError::from(app_err)),
             }
         }
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
@@ -242,7 +257,7 @@ async fn view_locked(
 ) -> impl IntoResponse {
     let csrf = match state.client.get_html(format!("{URL}/{id}").as_str()).await {
         Ok(dom) => paste::get_csrftoken(&dom).unwrap_or_default(),
-        Err(err) => return error::construct_error(err),
+        Err(err) => return upstream_error(err, &id),
     };
 
     let form = vec![
@@ -273,14 +288,14 @@ async fn view_locked(
                 Err(app_err) => error::render_error(PasteError::from(app_err)),
             }
         }
-        Err(err) => error::construct_error(err),
+        Err(err) => upstream_error(err, &id),
     }
 }
 
 async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
     let dom = match state.client.get_html(format!("{URL}/{id}").as_str()).await {
         Ok(dom) => dom,
-        Err(err) => return error::construct_error(err),
+        Err(err) => return upstream_error(err, &id),
     };
 
     let rendered = if paste::is_locked(&dom) {
@@ -312,5 +327,24 @@ async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl Int
     match create_html_response(rendered, 200) {
         Ok(response) => response,
         Err(app_err) => error::render_error(PasteError::from(app_err)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removed_paste_gets_the_gone_page() {
+        let err = ClientError::UreqError(ureq::Error::StatusCode(404));
+        assert_eq!(upstream_error(err, "abc").status(), 404);
+    }
+
+    #[test]
+    fn upstream_failures_keep_the_error_page() {
+        let err = ClientError::UreqError(ureq::Error::StatusCode(503));
+        assert_eq!(upstream_error(err, "abc").status(), 503);
+        let err = ClientError::UreqError(ureq::Error::Timeout(ureq::Timeout::Global));
+        assert_eq!(upstream_error(err, "abc").status(), 502);
     }
 }

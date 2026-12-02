@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}No longer available{% endblock title %}
+
+{% block head %}
+{{ super() }}
+<style>
+    .gone {
+        padding: 2rem;
+        max-width: 800px;
+        margin: 0 auto;
+        border-left: 4px solid #2196f3;
+    }
+    .gone .reason {
+        margin: 1rem 0;
+    }
+</style>
+{% endblock head %}
+
+{% block content %}
+<div class="gone">
+    <h1>This {{ what }} is no longer available</h1>
+    <p class="reason">{{ service }} says it doesn't exist. It may have been deleted by its author, removed by {{ service }}, or it expired.</p>
+    <h3><a href="{{ original_url }}" rel="noreferrer noopener">Check it on {{ service }}</a></h3>
+    <h3><a href="https://web.archive.org/web/{{ original_url }}" rel="noreferrer noopener">Look for a copy on the Wayback Machine</a></h3>
+</div>
+{% endblock content %}

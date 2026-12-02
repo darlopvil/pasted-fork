@@ -7,6 +7,7 @@ use sled::Db;
 use crate::providers;
 
 pub mod error;
+pub mod gone;
 pub mod info;
 mod public;
 pub mod render;

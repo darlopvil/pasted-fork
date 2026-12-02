@@ -37,6 +37,13 @@ impl fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
+impl ClientError {
+    /// Whether upstream answered 404 Not Found.
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, ClientError::UreqError(ureq::Error::StatusCode(404)))
+    }
+}
+
 impl Client {
     /// Builds the HTTP client for one upstream provider. The provider name
     /// selects its proxy override (see [`proxy_setting`]).
