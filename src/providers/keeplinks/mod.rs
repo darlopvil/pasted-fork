@@ -3,9 +3,8 @@
 //!
 //! Its captcha is tied to the visitor's upstream session, so every visitor
 //! gets their own: the cookies keeplinks sets for them travel in an encrypted
-//! cookie of their own browser, scoped to that one link. The server keeps
-//! nothing about visitors, and the visitor can neither read that cookie nor
-//! forge the one keeplinks sets after a right answer.
+//! cookie of their own browser (see [`visitor`]), scoped to that one link, so
+//! nobody can forge the one keeplinks sets after a right answer.
 
 mod page;
 
@@ -17,7 +16,7 @@ use axum::{
     response::{IntoResponse, Redirect},
     routing,
 };
-use axum_extra::extract::cookie::{Cookie, Key, PrivateCookieJar, SameSite};
+use axum_extra::extract::cookie::{Key, PrivateCookieJar};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -28,6 +27,7 @@ use crate::{
         links::{self, Links},
         render::{create_html_response, safe_render_template},
         unsupported::{self, Unsupported},
+        visitor,
     },
 };
 use page::{Captcha, FormState, Page};
@@ -98,19 +98,12 @@ impl Link {
 /// What a visitor's encrypted cookie holds for one link.
 #[derive(Serialize, Deserialize)]
 struct Stored {
-    link: String,
-    expires: i64,
     cookies: Vec<(String, String)>,
     form: FormState,
 }
 
-fn now() -> i64 {
-    chrono::Utc::now().timestamp()
-}
-
 fn load(jar: &PrivateCookieJar, link: &Link) -> Option<Stored> {
-    let stored: Stored = serde_json::from_str(jar.get(COOKIE)?.value()).ok()?;
-    (stored.link == link.local() && stored.expires > now()).then_some(stored)
+    visitor::load(jar, COOKIE, &link.local())
 }
 
 fn store(
@@ -120,23 +113,10 @@ fn store(
     form: FormState,
 ) -> PrivateCookieJar {
     let stored = Stored {
-        link: link.local(),
-        expires: now() + SESSION_SECS,
         cookies: session.cookies(),
         form,
     };
-    let Ok(value) = serde_json::to_string(&stored) else {
-        return jar;
-    };
-    // No Max-Age: the browser drops it when closed, and `expires` above ends
-    // it sooner on our side.
-    jar.add(
-        Cookie::build((COOKIE, value))
-            .path(link.local())
-            .http_only(true)
-            .secure(true)
-            .same_site(SameSite::Lax),
-    )
+    visitor::store(jar, COOKIE, &link.local(), stored, SESSION_SECS)
 }
 
 fn upstream_error(err: ClientError, link: &Link) -> Response<Body> {

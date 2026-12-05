@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock title %}
+
+{% block head %}
+{{ super() }}
+<style>
+    .paste {
+        padding: 2rem;
+        max-width: 900px;
+        margin: 0 auto;
+    }
+    .paste .meta {
+        opacity: 0.75;
+    }
+    .paste .body {
+        line-height: 1.6;
+        margin: 1.5rem 0;
+        overflow-wrap: anywhere;
+    }
+    .paste .line {
+        min-height: 1.6em;
+        white-space: pre-wrap;
+    }
+</style>
+{% endblock head %}
+
+{% block content %}
+<div class="paste">
+    <h1>{{ title }}</h1>
+    {% if meta %}<p class="meta">{{ meta | join(sep=" · ") }}</p>{% endif %}
+    <div class="body">
+        {% for line in lines %}
+        <div class="line">{% for span in line %}{% if span.href %}<a href="{{ span.href }}" rel="noreferrer noopener nofollow">{{ span.text }}</a>{% else %}{{ span.text }}{% endif %}{% endfor %}</div>
+        {% endfor %}
+    </div>
+    <p><a href="{{ original_url }}" rel="noreferrer noopener">Open the original on {{ service }}</a></p>
+</div>
+{% endblock content %}

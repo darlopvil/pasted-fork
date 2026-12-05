@@ -10,9 +10,11 @@ pub mod error;
 pub mod gone;
 pub mod info;
 pub mod links;
+pub mod paste;
 mod public;
 pub mod render;
 pub mod unsupported;
+pub mod visitor;
 
 pub fn router(db: Db) -> Result<Router, Box<dyn std::error::Error>> {
     Ok(providers::router(db.clone())?

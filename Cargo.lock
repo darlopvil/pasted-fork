@@ -1082,6 +1082,7 @@ dependencies = [
  "axum-extra",
  "byte-unit",
  "chrono",
+ "ego-tree",
  "include_dir",
  "once_cell",
  "scraper",

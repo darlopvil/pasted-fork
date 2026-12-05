@@ -13,6 +13,9 @@ services:
       # PASTED_PROXY: "socks5h://proxy:1080"
       # Per-provider override; an empty value forces a direct connection.
       # PASTED_PROXY_PASTEBIN: ""
+      # Optional pastelink.net account, to show captcha and login pastes: the
+      # value of its "pslkuid" cookie right after logging in. Keep it in .env.
+      # PASTELINK_LOGIN: ${PASTELINK_LOGIN:-}
     ports:
       - "3000:3000"
     volumes:

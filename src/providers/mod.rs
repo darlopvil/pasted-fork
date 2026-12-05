@@ -8,9 +8,11 @@ use sled::Db;
 
 pub mod keeplinks;
 pub mod pastebin;
+pub mod pastelink;
 
 pub fn router(db: Db) -> Result<Router, Box<dyn std::error::Error>> {
     Ok(Router::new()
-        .merge(pastebin::router(db)?)
-        .merge(keeplinks::router()?))
+        .merge(keeplinks::router()?)
+        .merge(pastelink::router(&db)?)
+        .merge(pastebin::router(db)?))
 }
