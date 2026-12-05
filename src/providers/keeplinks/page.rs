@@ -8,7 +8,9 @@ use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
 
 static TITLE: LazyLock<Selector> = LazyLock::new(|| Selector::parse("title").unwrap());
-static LINKS: LazyLock<Selector> = LazyLock::new(|| Selector::parse("a.selecttext.live").unwrap());
+// The current list (December 2026) and the one before it, in case it's back.
+static LINKS: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("div.lcf-l > a, a.selecttext.live").unwrap());
 
 /// Captchas a visitor can solve here, without JavaScript.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -196,6 +198,27 @@ mod tests {
         assert_eq!(
             parse(&html),
             Page::Links(vec!["https://example.com".to_string()])
+        );
+    }
+
+    #[test]
+    fn current_links_list() {
+        let html = page(
+            "Your Protected Links - keeplinks.org",
+            &form("Simple", "0", "", ""),
+            r#"<a href="https://ddownload.com/free1.html" target="_blank"><img id="pgb" alt="Download"/></a>
+            <div class="lcf-lb">
+            <div class="lcf-l"><span class="lcf-n">1.</span><a href="https://example.com" target="_blank" rel="nofollow noopener">https://example.com</a></div><button type="button" class="lcf-cp">Copy</button>
+            <div class="lcf-l"><span class="lcf-n">2.</span><a href="https://example.org/b" target="_blank" rel="nofollow noopener">https://example.org/b</a></div>
+            <div class="lcf-l"><span class="lcf-n">3.</span><a href="javascript:x()">x</a></div>
+            </div>"#,
+        );
+        assert_eq!(
+            parse(&html),
+            Page::Links(vec![
+                "https://example.com".to_string(),
+                "https://example.org/b".to_string(),
+            ])
         );
     }
 
