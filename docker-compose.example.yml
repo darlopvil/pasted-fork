@@ -16,6 +16,10 @@ services:
       # Optional pastelink.net account, to show captcha and login pastes: the
       # value of its "pslkuid" cookie right after logging in. Keep it in .env.
       # PASTELINK_LOGIN: ${PASTELINK_LOGIN:-}
+      # Optional controlc.com account session, only used if controlc hides a
+      # paste from guests: the value of its "__Host-controlc_session" cookie
+      # (it lasts 30 days). Keep it in .env.
+      # CONTROLC_SESSION: ${CONTROLC_SESSION:-}
     ports:
       - "3000:3000"
     volumes:

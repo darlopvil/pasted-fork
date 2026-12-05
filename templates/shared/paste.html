@@ -17,6 +17,9 @@
         margin: 1.5rem 0;
         overflow-wrap: anywhere;
     }
+    .paste .mono {
+        font-family: monospace;
+    }
     .paste .line {
         min-height: 1.6em;
         white-space: pre-wrap;
@@ -28,7 +31,7 @@
 <div class="paste">
     <h1>{{ title }}</h1>
     {% if meta %}<p class="meta">{{ meta | join(sep=" · ") }}</p>{% endif %}
-    <div class="body">
+    <div class="body{% if monospace %} mono{% endif %}">
         {% for line in lines %}
         <div class="line">{% for span in line %}{% if span.href %}<a href="{{ span.href }}" rel="noreferrer noopener nofollow">{{ span.text }}</a>{% else %}{{ span.text }}{% endif %}{% endfor %}</div>
         {% endfor %}

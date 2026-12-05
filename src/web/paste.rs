@@ -31,6 +31,8 @@ pub struct Paste {
     pub meta: Vec<String>,
     pub original_url: String,
     pub lines: Vec<Line>,
+    /// Shown in a monospace font, as upstream shows it.
+    pub monospace: bool,
 }
 
 pub fn render(paste: &Paste) -> Response<Body> {
@@ -41,9 +43,87 @@ pub fn render(paste: &Paste) -> Response<Body> {
 
 /// Rebuilds the content of `root` as lines of text and web links.
 pub fn lines_from(root: ElementRef) -> Vec<Line> {
-    let mut builder = Builder::default();
+    build(root, false)
+}
+
+/// Like [`lines_from`], for content shown with its spacing kept (CSS
+/// `white-space: pre-wrap`): runs of spaces stay, and newlines in the text
+/// start new lines.
+pub fn lines_from_preformatted(root: ElementRef) -> Vec<Line> {
+    build(root, true)
+}
+
+fn build(root: ElementRef, preserve: bool) -> Vec<Line> {
+    let mut builder = Builder {
+        preserve,
+        ..Builder::default()
+    };
     builder.walk(*root);
     builder.finish()
+}
+
+/// Splits text into plain text and the web addresses in it, made links:
+/// upstream sites often turn them into links with a script.
+fn linkify(text: &str) -> Vec<Span> {
+    let mut spans = Vec::new();
+    let mut plain = String::new();
+    let mut rest = text;
+    while let Some(start) = [rest.find("https://"), rest.find("http://")]
+        .into_iter()
+        .flatten()
+        .min()
+    {
+        plain.push_str(&rest[..start]);
+        let candidate = &rest[start..];
+        let scheme = if candidate.starts_with("https://") {
+            8
+        } else {
+            7
+        };
+        let mut end = candidate
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | '[' | ']')
+            })
+            .unwrap_or(candidate.len());
+        // Leave out punctuation that ends the sentence rather than the address.
+        while let Some(last) = candidate[..end].chars().last() {
+            let url = &candidate[..end];
+            let unbalanced = match last {
+                ')' => url.matches('(').count() < url.matches(')').count(),
+                _ => false,
+            };
+            if matches!(last, '.' | ',' | ';' | ':' | '!' | '?') || unbalanced {
+                end -= last.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if end <= scheme {
+            // Just "https://": not an address.
+            plain.push_str(&candidate[..scheme]);
+            rest = &candidate[scheme..];
+            continue;
+        }
+        if !plain.is_empty() {
+            spans.push(Span {
+                text: std::mem::take(&mut plain),
+                href: None,
+            });
+        }
+        spans.push(Span {
+            text: candidate[..end].to_string(),
+            href: Some(candidate[..end].to_string()),
+        });
+        rest = &candidate[end..];
+    }
+    plain.push_str(rest);
+    if !plain.is_empty() {
+        spans.push(Span {
+            text: plain,
+            href: None,
+        });
+    }
+    spans
 }
 
 fn web_link(href: &str) -> Option<String> {
@@ -82,13 +162,15 @@ const SKIPPED: &[&str] = &[
 struct Builder {
     lines: Vec<Line>,
     current: Line,
+    /// Keep spacing and newlines, as in `lines_from_preformatted`.
+    preserve: bool,
 }
 
 impl Builder {
     fn walk(&mut self, node: NodeRef<Node>) {
         for child in node.children() {
             match child.value() {
-                Node::Text(text) => self.text(text, true),
+                Node::Text(text) => self.text_node(text),
                 Node::Element(element) => {
                     let name = element.name();
                     if SKIPPED.contains(&name) {
@@ -139,6 +221,19 @@ impl Builder {
         }
     }
 
+    /// A text node, laid out as the browser would.
+    fn text_node(&mut self, text: &str) {
+        if !self.preserve {
+            return self.text(text, true);
+        }
+        for (i, piece) in text.split('\n').enumerate() {
+            if i > 0 {
+                self.newline();
+            }
+            self.text(piece, false);
+        }
+    }
+
     /// Adds text; `collapse` folds whitespace runs into one space, as a
     /// browser does outside `<pre>`.
     fn text(&mut self, text: &str, collapse_spaces: bool) {
@@ -153,7 +248,9 @@ impl Builder {
         if text.is_empty() {
             return;
         }
-        self.push(Span { text, href: None });
+        for span in linkify(&text) {
+            self.push(span);
+        }
     }
 
     fn push(&mut self, span: Span) {
@@ -320,6 +417,54 @@ mod tests {
     }
 
     #[test]
+    fn bare_addresses_become_links() {
+        let html =
+            "<p>See https://a.example/x?y=1, or (http://b.example/p_(1)). Not https:// alone.</p>";
+        assert_eq!(
+            lines(html),
+            vec![vec![
+                text("See "),
+                link("https://a.example/x?y=1", "https://a.example/x?y=1"),
+                text(", or ("),
+                link("http://b.example/p_(1)", "http://b.example/p_(1)"),
+                text("). Not https:// alone."),
+            ]]
+        );
+    }
+
+    #[test]
+    fn controlc_body_keeps_its_spacing() {
+        // As served by controlc.com (December 2026).
+        let html = r#"<div class="paste-content" tabindex="0">Línea de texto normal.<br>https://example.com/enlace-suelto<br><br><strong>negrita</strong> <em>cursiva</em> <span style="text-decoration:underline">subrayado</span><br>[url=https://example.org/texto]enlace con texto[/url]<br><div class="code-block">codigo   con   espacios<br>  y sangria</div><br>Última línea.</div>"#;
+        let doc = Html::parse_fragment(html);
+        let root = doc
+            .select(&Selector::parse(".paste-content").unwrap())
+            .next()
+            .unwrap();
+        assert_eq!(
+            lines_from_preformatted(root),
+            vec![
+                vec![text("Línea de texto normal.")],
+                vec![link(
+                    "https://example.com/enlace-suelto",
+                    "https://example.com/enlace-suelto"
+                )],
+                vec![],
+                vec![text("negrita cursiva subrayado")],
+                vec![
+                    text("[url="),
+                    link("https://example.org/texto", "https://example.org/texto"),
+                    text("]enlace con texto[/url]"),
+                ],
+                vec![text("codigo   con   espacios")],
+                vec![text("  y sangria")],
+                vec![],
+                vec![text("Última línea.")],
+            ]
+        );
+    }
+
+    #[test]
     fn page_lists_lines_escaped() {
         let html = safe_render_template(
             "shared/paste.html",
@@ -333,9 +478,11 @@ mod tests {
                     vec![],
                     vec![link("https://a.example/1", "https://a.example/1")],
                 ],
+                monospace: true,
             },
         )
         .expect("template renders");
+        assert!(html.contains("class=\"body mono\""));
         assert!(html.contains("My &lt;paste&gt;"));
         assert!(html.contains("Views: 4"));
         assert!(html.contains("&lt;b&gt;not bold&lt;/b&gt;"));

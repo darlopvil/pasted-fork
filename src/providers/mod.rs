@@ -6,12 +6,14 @@
 use axum::Router;
 use sled::Db;
 
+pub mod controlc;
 pub mod keeplinks;
 pub mod pastebin;
 pub mod pastelink;
 
 pub fn router(db: Db) -> Result<Router, Box<dyn std::error::Error>> {
     Ok(Router::new()
+        .merge(controlc::router()?)
         .merge(keeplinks::router()?)
         .merge(pastelink::router(&db)?)
         .merge(pastebin::router(db)?))

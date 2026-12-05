@@ -127,6 +127,7 @@ fn show(content: Content, id: &str) -> Response<Body> {
         meta,
         original_url: upstream(id),
         lines: content.lines,
+        monospace: false,
     })
 }
 
