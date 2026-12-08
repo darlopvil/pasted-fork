@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock title %}
+
+{% block head %}
+{{ super() }}
+<style>
+    .warning-page {
+        padding: 2rem;
+        max-width: 800px;
+        margin: 0 auto;
+        border-left: 4px solid #ff9800;
+    }
+</style>
+{% endblock head %}
+
+{% block content %}
+<div class="warning-page">
+    <h1>Content warning</h1>
+    {% if kinds %}<p><strong>{{ kinds | join(sep=", ") }}</strong></p>{% endif %}
+    {% if description %}<p>{{ description }}</p>{% endif %}
+    <p>The author of this rentry entry asks readers to be warned before viewing it. Images in it will be folded until opened.</p>
+    <form method="get" action="{{ link }}">
+        <input type="hidden" name="continue" value="1">
+        <button type="submit">Continue</button>
+    </form>
+    <p><a href="{{ original_url }}" rel="noreferrer noopener">Open it on rentry</a></p>
+</div>
+{% endblock content %}

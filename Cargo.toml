@@ -14,7 +14,7 @@ include_templates = ["dep:include_dir"]
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json", "matched-path", "form"] }
+axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json", "matched-path", "form", "query"] }
 axum-extra = { version = "0.12.6", default-features = false, features = ["cookie-private"] }
 byte-unit = "5.2.6"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }

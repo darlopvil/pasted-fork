@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock title %}
+
+{% block head %}
+{{ super() }}
+<style>
+    .entry {
+        padding: 2rem;
+        max-width: 900px;
+        margin: 0 auto;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+    }
+    .entry .meta {
+        opacity: 0.75;
+    }
+    .entry .content-warning {
+        border-left: 4px solid #ff9800;
+        padding: 0.5rem 1rem;
+    }
+    .entry .body img {
+        max-width: 100%;
+        height: auto;
+    }
+    .entry .body pre {
+        overflow-x: auto;
+        padding: 0.75rem;
+        background: rgba(127, 127, 127, 0.15);
+    }
+    .entry .body table {
+        border-collapse: collapse;
+    }
+    .entry .body th,
+    .entry .body td {
+        border: 1px solid rgba(127, 127, 127, 0.5);
+        padding: 0.25rem 0.5rem;
+    }
+    .entry .body blockquote {
+        border-left: 3px solid rgba(127, 127, 127, 0.6);
+        margin-left: 0;
+        padding-left: 1rem;
+    }
+    .entry .body .admonition {
+        border-left: 4px solid #2196f3;
+        padding: 0.25rem 1rem;
+        background: rgba(33, 150, 243, 0.08);
+    }
+    .entry .body .admonition.warning,
+    .entry .body .admonition.danger {
+        border-left-color: #f44336;
+        background: rgba(244, 67, 54, 0.08);
+    }
+    .entry .body .admonition.greet {
+        border-left-color: #4caf50;
+        background: rgba(76, 175, 80, 0.08);
+    }
+    .entry .body .admonition-title {
+        font-weight: bold;
+    }
+    .entry .body .md-center {
+        display: block;
+        text-align: center;
+    }
+    .entry .body .md-right {
+        display: block;
+        text-align: right;
+    }
+</style>
+{% endblock head %}
+
+{% block content %}
+<div class="entry">
+    {% if warning %}<p class="content-warning">Content warning from the author: {{ warning }}</p>{% endif %}
+    {% if meta %}<p class="meta">{{ meta | join(sep=" · ") }}</p>{% endif %}
+    <div class="body">{{ body | safe }}</div>
+    <p><a href="{{ original_url }}" rel="noreferrer noopener">Open the original on rentry</a></p>
+</div>
+{% endblock content %}

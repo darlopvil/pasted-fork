@@ -170,6 +170,8 @@ where
 pub struct Reply {
     pub status: u16,
     pub content_type: Option<String>,
+    /// Where a redirect points to.
+    pub location: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -211,10 +213,26 @@ impl Session {
         url: &str,
         form: Vec<(String, String)>,
     ) -> Result<Reply, ClientError> {
+        self.post_form_with_headers(url, form, Vec::new()).await
+    }
+
+    /// Like [`post_form`](Self::post_form), with extra request headers.
+    pub async fn post_form_with_headers(
+        &self,
+        url: &str,
+        form: Vec<(String, String)>,
+        headers: Vec<(String, String)>,
+    ) -> Result<Reply, ClientError> {
         let url = url.to_owned();
-        self.send(move |agent, cookie| match cookie {
-            Some(cookie) => agent.post(&url).header("Cookie", cookie).send_form(form),
-            None => agent.post(&url).send_form(form),
+        self.send(move |agent, cookie| {
+            let mut request = agent.post(&url);
+            for (name, value) in &headers {
+                request = request.header(name, value);
+            }
+            match cookie {
+                Some(cookie) => request.header("Cookie", cookie).send_form(form),
+                None => request.send_form(form),
+            }
         })
         .await
     }
@@ -257,14 +275,19 @@ impl Session {
                 .filter_map(|value| value.to_str().ok())
                 .map(str::to_owned)
                 .collect();
-            let content_type = response
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned);
+            let header = |name: &str| {
+                response
+                    .headers()
+                    .get(name)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned)
+            };
+            let content_type = header("content-type");
+            let location = header("location");
             let reply = Reply {
                 status: response.status().as_u16(),
                 content_type,
+                location,
                 body: response.body_mut().read_to_vec()?,
             };
             Ok((reply, set_cookies))
