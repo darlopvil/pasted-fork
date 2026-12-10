@@ -29,6 +29,7 @@ const HOSTS: &[&str] = &[
     "i.imgur.com",
     "i.postimg.cc",
     "i.redd.it",
+    "jpcdn.it",
     "media.discordapp.net",
     "raw.githubusercontent.com",
     "te.legra.ph",

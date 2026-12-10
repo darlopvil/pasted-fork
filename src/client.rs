@@ -237,6 +237,22 @@ impl Session {
         .await
     }
 
+    /// Posts a JSON body, as web APIs expect.
+    pub async fn post_json(&self, url: &str, body: String) -> Result<Reply, ClientError> {
+        let url = url.to_owned();
+        self.send(move |agent, cookie| {
+            let request = agent
+                .post(&url)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json");
+            match cookie {
+                Some(cookie) => request.header("Cookie", cookie).send(body),
+                None => request.send(body),
+            }
+        })
+        .await
+    }
+
     /// The current cookies, to carry them to the visitor's next request.
     pub fn cookies(&self) -> Vec<(String, String)> {
         self.lock().clone()

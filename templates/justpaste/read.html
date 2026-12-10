@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock title %}
+
+{% block head %}
+{{ super() }}
+<style>
+    .read-page {
+        padding: 2rem;
+        max-width: 800px;
+        margin: 0 auto;
+        border-left: 4px solid #ff9800;
+    }
+</style>
+{% endblock head %}
+
+{% block content %}
+<div class="read-page">
+    <h1>{{ title }}</h1>
+    {% if meta %}<p>{{ meta | join(sep=" · ") }}</p>{% endif %}
+    <p>JustPaste deletes this article once it has been read. Reading it here uses up that one read: afterwards it is gone, here and on JustPaste.</p>
+    <form method="post" action="{{ link }}">
+        <button type="submit">Read it now</button>
+    </form>
+    <p><a href="{{ original_url }}" rel="noreferrer noopener">Open it on JustPaste</a> (reading it there uses it up too)</p>
+</div>
+{% endblock content %}
