@@ -14,6 +14,21 @@
     .entry .meta {
         opacity: 0.75;
     }
+    .entry .body aside {
+        font-style: italic;
+        text-align: center;
+        font-size: 1.15em;
+    }
+    .entry .body figure {
+        margin: 1rem 0;
+    }
+    .entry .body figcaption {
+        opacity: 0.75;
+        text-align: center;
+    }
+    .entry .body video {
+        max-width: 100%;
+    }
     .entry .content-warning {
         border-left: 4px solid #ff9800;
         padding: 0.5rem 1rem;
@@ -70,9 +85,10 @@
 
 {% block content %}
 <div class="entry">
+    {% if show_title %}<h1>{{ title }}</h1>{% endif %}
     {% if warning %}<p class="content-warning">Content warning from the author: {{ warning }}</p>{% endif %}
-    {% if meta %}<p class="meta">{{ meta | join(sep=" · ") }}</p>{% endif %}
+    {% if author or meta %}<p class="meta">{% if author %}By {% if author.url %}<a href="{{ author.url }}" rel="noreferrer noopener nofollow">{{ author.name }}</a>{% else %}{{ author.name }}{% endif %}{% if meta %} · {% endif %}{% endif %}{{ meta | join(sep=" · ") }}</p>{% endif %}
     <div class="body">{{ body | safe }}</div>
-    <p><a href="{{ original_url }}" rel="noreferrer noopener">Open the original on rentry</a></p>
+    <p><a href="{{ original_url }}" rel="noreferrer noopener">Open the original on {{ service }}</a></p>
 </div>
 {% endblock content %}

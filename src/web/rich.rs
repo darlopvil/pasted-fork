@@ -5,10 +5,48 @@
 //! anchors within the page, and images go through the media proxy or become
 //! links. Scripts, styles, event handlers and anything else never get out.
 
+use axum::{body::Body, http::Response};
 use ego_tree::NodeRef;
 use scraper::{ElementRef, Node};
+use serde::Serialize;
 
-use crate::web::media;
+use crate::web::{
+    error::{self, Error},
+    media,
+    render::{create_html_response, safe_render_template},
+};
+
+/// A page of rich content, as rebuilt by [`sanitize`].
+#[derive(Serialize)]
+pub struct RichPage {
+    /// Name of the upstream service, as shown to the user.
+    pub service: &'static str,
+    pub title: String,
+    /// Show the title as the page heading, for content that doesn't start
+    /// with its own.
+    pub show_title: bool,
+    pub author: Option<Author>,
+    /// Short facts such as the date or the views.
+    pub meta: Vec<String>,
+    /// The author's content warning, shown above the content.
+    pub warning: Option<String>,
+    /// Safe HTML from [`sanitize`]: it is written to the page as is.
+    pub body: String,
+    pub original_url: String,
+}
+
+#[derive(Serialize)]
+pub struct Author {
+    pub name: String,
+    /// Only web links.
+    pub url: Option<String>,
+}
+
+pub fn render(page: &RichPage) -> Response<Body> {
+    safe_render_template("shared/rich.html", page)
+        .and_then(|html| create_html_response(html, 200))
+        .unwrap_or_else(|app_err| error::render_error(Error::from(app_err)))
+}
 
 /// What a provider decides while its content is rebuilt.
 pub struct Options<'a> {
@@ -34,6 +72,7 @@ pub struct Options<'a> {
 const TAGS: &[&str] = &[
     "a",
     "abbr",
+    "aside",
     "b",
     "blockquote",
     "br",
@@ -87,7 +126,7 @@ const TAGS: &[&str] = &[
 const DROPPED: &[&str] = &[
     "audio", "button", "canvas", "embed", "form", "head", "iframe", "input", "link", "math",
     "meta", "noscript", "object", "script", "select", "source", "style", "svg", "template",
-    "textarea", "title", "video",
+    "textarea", "title",
 ];
 /// Tags without content or closing tag.
 const VOID: &[&str] = &["br", "hr", "img"];
@@ -140,6 +179,10 @@ fn write_element(element: ElementRef, options: &Options, out: &mut String) {
     }
     if name == "img" {
         write_image(element, options, out);
+        return;
+    }
+    if name == "video" {
+        write_video(element, out);
         return;
     }
     if !TAGS.contains(&name) {
@@ -246,6 +289,27 @@ fn write_image(element: ElementRef, options: &Options, out: &mut String) {
         ));
     } else {
         out.push_str(&img);
+    }
+}
+
+fn write_video(element: ElementRef, out: &mut String) {
+    let Some(src) = element.value().attr("src").map(str::trim) else {
+        return;
+    };
+    match media::proxied(src) {
+        // Nothing is downloaded until it is played.
+        Some(proxied) => out.push_str(&format!(
+            "<video controls preload=\"none\" src=\"{}\"></video>",
+            escape(&proxied)
+        )),
+        None if src.starts_with("https://") || src.starts_with("http://") => {
+            out.push_str(&format!(
+                "<a href=\"{}\" rel=\"noopener noreferrer nofollow\">[external media: {}]</a>",
+                escape(src),
+                escape(src)
+            ))
+        }
+        None => {}
     }
 }
 
@@ -379,6 +443,47 @@ mod tests {
                 .contains("<details class=\"folded-media\"><summary>Show image: ok</summary><img"),
             "{folded}"
         );
+    }
+
+    #[test]
+    fn videos_wait_to_be_played() {
+        let html = r#"<figure><video src="https://telegra.ph/file/a.mp4" autoplay></video><video src="https://other.example/b.mp4"></video></figure>"#;
+        assert_eq!(
+            clean(html, false),
+            concat!(
+                r#"<figure><video controls preload="none" src="/proxy?url=https%3A%2F%2Ftelegra.ph%2Ffile%2Fa.mp4"></video>"#,
+                r#"<a href="https://other.example/b.mp4" rel="noopener noreferrer nofollow">[external media: https://other.example/b.mp4]</a></figure>"#
+            )
+        );
+    }
+
+    #[test]
+    fn page_writes_the_body_as_is_and_escapes_the_rest() {
+        let html = safe_render_template(
+            "shared/rich.html",
+            &RichPage {
+                service: "Example",
+                title: "<T>".to_string(),
+                show_title: true,
+                author: Some(Author {
+                    name: "<A>".to_string(),
+                    url: Some("https://example.com/a".to_string()),
+                }),
+                meta: vec!["Views: 1".to_string()],
+                warning: Some("Sensitive Content: <b>careful</b>".to_string()),
+                body: "<h1 id=\"r-x\">X</h1>".to_string(),
+                original_url: "https://example.com/abc".to_string(),
+            },
+        )
+        .expect("template renders");
+        assert!(html.contains("<h1>&lt;T&gt;</h1>"));
+        assert!(html.contains("<h1 id=\"r-x\">X</h1>"));
+        assert!(html.contains("Sensitive Content: &lt;b&gt;careful&lt;/b&gt;"));
+        assert!(html.contains(
+            r#"<a href="https://example.com/a" rel="noreferrer noopener nofollow">&lt;A&gt;</a>"#
+        ));
+        assert!(html.contains("Views: 1"));
+        assert!(html.contains("Open the original on Example"));
     }
 
     #[test]

@@ -27,6 +27,7 @@ use crate::{
         error::{self, Error, ErrorSource},
         gone::{self, Gone},
         render::{create_html_response, safe_render_template},
+        rich::{self, RichPage},
     },
 };
 use page::{Entry, Page, Warning};
@@ -87,16 +88,6 @@ fn render<T: Serialize>(template: &str, page: &T) -> Response<Body> {
     safe_render_template(template, page)
         .and_then(|html| create_html_response(html, 200))
         .unwrap_or_else(|app_err| error::render_error(Error::from(app_err)))
-}
-
-#[derive(Serialize)]
-struct EntryPage {
-    title: String,
-    meta: Vec<String>,
-    /// Safe HTML, rebuilt from rentry's.
-    body: String,
-    warning: Option<String>,
-    original_url: String,
 }
 
 #[derive(Serialize)]
@@ -183,16 +174,16 @@ async fn proceed(session: &Session, warning: Warning, id: &str) -> Response<Body
 }
 
 fn show(entry: Entry, warning: Option<String>, id: &str) -> Response<Body> {
-    render(
-        "rentry/entry.html",
-        &EntryPage {
-            title: entry.title,
-            meta: entry.meta,
-            body: entry.body,
-            warning,
-            original_url: upstream(id),
-        },
-    )
+    rich::render(&RichPage {
+        service: SERVICE,
+        title: entry.title,
+        show_title: false,
+        author: None,
+        meta: entry.meta,
+        warning,
+        body: entry.body,
+        original_url: upstream(id),
+    })
 }
 
 #[cfg(test)]
@@ -207,25 +198,6 @@ mod tests {
         for id in ["", "a.b", "../x", "a/b", "a b", &"a".repeat(101)] {
             assert!(!valid_id(id), "{id}");
         }
-    }
-
-    #[test]
-    fn entry_page_renders_body_as_html_and_the_rest_escaped() {
-        let html = safe_render_template(
-            "rentry/entry.html",
-            &EntryPage {
-                title: "<T>".to_string(),
-                meta: vec!["Views: 1".to_string()],
-                body: "<h1 id=\"r-x\">X</h1>".to_string(),
-                warning: Some("Sensitive Content: <b>careful</b>".to_string()),
-                original_url: "https://rentry.co/abc".to_string(),
-            },
-        )
-        .expect("template renders");
-        assert!(html.contains("&lt;T&gt;"));
-        assert!(html.contains("<h1 id=\"r-x\">X</h1>"));
-        assert!(html.contains("Sensitive Content: &lt;b&gt;careful&lt;/b&gt;"));
-        assert!(html.contains("href=\"https://rentry.co/abc\""));
     }
 
     #[test]

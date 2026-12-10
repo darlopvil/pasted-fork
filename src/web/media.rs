@@ -1,8 +1,8 @@
-//! The media proxy: images in upstream content are shown through this site,
-//! so the visitor's browser never talks to third parties.
+//! The media proxy: images and videos in upstream content are shown through
+//! this site, so the visitor's browser never talks to third parties.
 //!
-//! As in the other frontends of this kind, it only serves `https` images
-//! from an exact list of known hosts, without ports or credentials, and
+//! As in the other frontends of this kind, it only serves `https` images and
+//! videos (up to 10 MB) from an exact list of known hosts, without ports or credentials, and
 //! follows up to 3 redirects without leaving those hosts. Media from any
 //! other host is shown as a link and never loaded on its own. Nothing is
 //! cached on the server; browsers may keep images for 7 days.
@@ -24,12 +24,15 @@ use crate::client::Client;
 const HOSTS: &[&str] = &[
     "cdn.discordapp.com",
     "files.catbox.moe",
+    "graph.org",
     "i.ibb.co",
     "i.imgur.com",
     "i.postimg.cc",
     "i.redd.it",
     "media.discordapp.net",
     "raw.githubusercontent.com",
+    "te.legra.ph",
+    "telegra.ph",
     "upload.wikimedia.org",
     "user-images.githubusercontent.com",
 ];
@@ -112,10 +115,9 @@ async fn proxy(State(client): State<Client>, Query(query): Query<ProxyQuery>) ->
             }
             continue;
         }
-        let Some(content_type) = reply
-            .content_type
-            .filter(|content_type| content_type.starts_with("image/"))
-        else {
+        let Some(content_type) = reply.content_type.filter(|content_type| {
+            content_type.starts_with("image/") || content_type.starts_with("video/")
+        }) else {
             return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE);
         };
         return (
