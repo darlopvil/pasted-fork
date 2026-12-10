@@ -1,5 +1,7 @@
-//! JustPaste: `justpaste.it/{path}` maps to `/justpaste/{path}`, and its
-//! short links, `jpst.it/{code}`, to `/jpst/{code}`.
+//! JustPaste: `justpaste.it/{path}` maps to `/justpaste/{path}`, the secret
+//! links of private articles (`justpaste.it/ls/{path}/{secret}`) to
+//! `/justpaste/ls/{path}/{secret}`, and its short links, `jpst.it/{code}`,
+//! to `/jpst/{code}`.
 //!
 //! Articles are HTML, rebuilt as safe HTML with the shared allow-list (see
 //! [`rich`](crate::web::rich)). Links that JustPaste wraps in its
@@ -31,7 +33,7 @@ use crate::{
         error::{self, Error, ErrorSource},
         gone::{self, Gone},
         render::{create_html_response, safe_render_template},
-        rich::{self, RichPage},
+        rich::{self, Author, RichPage},
         unsupported::{self, Unsupported},
     },
 };
@@ -44,6 +46,10 @@ const SHORT: &str = "https://jpst.it";
 pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
     Ok(Router::new()
         .route("/justpaste/{path}", routing::get(view).post(read))
+        .route(
+            "/justpaste/ls/{path}/{secret}",
+            routing::get(view_shared).post(read_shared),
+        )
         .route("/jpst/{code}", routing::get(short))
         .with_state(Client::for_provider("justpaste")?))
 }
@@ -53,6 +59,15 @@ fn valid_path(path: &str) -> bool {
         && path
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// An article's path on JustPaste: `{path}`, or `ls/{path}/{secret}`.
+fn valid_key(key: &str) -> bool {
+    match key.strip_prefix("ls/").map(|rest| rest.split_once('/')) {
+        Some(Some((path, secret))) => valid_path(path) && valid_code(secret),
+        Some(None) => false,
+        None => valid_path(key),
+    }
 }
 
 fn valid_code(code: &str) -> bool {
@@ -97,6 +112,14 @@ fn gone(what: &'static str, original_url: String) -> Response<Body> {
 fn upstream_error(err: ClientError, path: &str) -> Response<Body> {
     if err.is_not_found() {
         gone("article", upstream(path))
+    } else if matches!(err, ClientError::UreqError(ureq::Error::StatusCode(403))) {
+        unsupported::render(&Unsupported {
+            service: SERVICE,
+            reason: "It is private: only its author, and those given its private link, can \
+                     read it."
+                .to_string(),
+            original_url: upstream(path),
+        })
     } else {
         error::construct_error(err)
     }
@@ -156,27 +179,42 @@ async fn view(State(client): State<Client>, Path(path): Path<String>) -> Respons
     if !valid_path(&path) {
         return not_found();
     }
-    let article = match fetch(&client, &path).await {
+    show_article(&client, &path).await
+}
+
+async fn view_shared(
+    State(client): State<Client>,
+    Path((path, secret)): Path<(String, String)>,
+) -> Response<Body> {
+    let key = format!("ls/{path}/{secret}");
+    if !valid_key(&key) {
+        return not_found();
+    }
+    show_article(&client, &key).await
+}
+
+async fn show_article(client: &Client, path: &str) -> Response<Body> {
+    let article = match fetch(client, path).await {
         Ok(article) => article,
         Err(response) => return response,
     };
-    if let Some(response) = blocked(&article, &path) {
+    if let Some(response) = blocked(&article, path) {
         return response;
     }
     if article.state.expire_after_read == Some(true) {
         let page = ReadPage {
             meta: page::meta(&article.state),
             title: article.title,
-            link: local(&path),
-            original_url: upstream(&path),
+            link: local(path),
+            original_url: upstream(path),
         };
         return safe_render_template("justpaste/read.html", &page)
             .and_then(|html| create_html_response(html, 200))
             .unwrap_or_else(|app_err| error::render_error(Error::from(app_err)));
     }
     match article.body.clone() {
-        Some(body) => show(article, body, &path),
-        None => dynamic(&client, article, &path).await,
+        Some(body) => show(article, body, path),
+        None => dynamic(client, article, path).await,
     }
 }
 
@@ -186,14 +224,29 @@ async fn read(State(client): State<Client>, Path(path): Path<String>) -> Respons
     if !valid_path(&path) {
         return not_found();
     }
-    let article = match fetch(&client, &path).await {
+    read_article(&client, &path).await
+}
+
+async fn read_shared(
+    State(client): State<Client>,
+    Path((path, secret)): Path<(String, String)>,
+) -> Response<Body> {
+    let key = format!("ls/{path}/{secret}");
+    if !valid_key(&key) {
+        return not_found();
+    }
+    read_article(&client, &key).await
+}
+
+async fn read_article(client: &Client, path: &str) -> Response<Body> {
+    let article = match fetch(client, path).await {
         Ok(article) => article,
         Err(response) => return response,
     };
-    if let Some(response) = blocked(&article, &path) {
+    if let Some(response) = blocked(&article, path) {
         return response;
     }
-    dynamic(&client, article, &path).await
+    dynamic(client, article, path).await
 }
 
 #[derive(Deserialize)]
@@ -208,7 +261,11 @@ async fn dynamic(client: &Client, article: Article, path: &str) -> Response<Body
         return unexpected();
     };
     let url = format!("{ORIGIN}/api/v1/article-dynamic");
-    let body = serde_json::json!({ "articleId": id }).to_string();
+    let mut body = serde_json::json!({ "articleId": id });
+    if let Some(secret) = &article.state.link_sharing_secret {
+        body["linkSharingSecret"] = secret.clone().into();
+    }
+    let body = body.to_string();
     let reply = match client.session(Vec::new()).post_json(&url, body).await {
         Ok(reply) => reply,
         Err(err) => return upstream_error(err, path),
@@ -230,7 +287,7 @@ fn show(article: Article, body: String, path: &str) -> Response<Body> {
         meta: page::meta(&article.state),
         title: article.title,
         show_title: true,
-        author: None,
+        author: page::author(&article.state).map(|(name, url)| Author { name, url }),
         warning: None,
         body,
         original_url: upstream(path),
@@ -239,7 +296,7 @@ fn show(article: Article, body: String, path: &str) -> Response<Body> {
 
 /// Where a `jpst.it` short link points to, as an address on this site.
 fn short_target(location: &str) -> Option<String> {
-    page::article_path(location).map(local)
+    page::article_key(location).map(|key| local(&key))
 }
 
 async fn short(State(client): State<Client>, Path(code): Path<String>) -> Response<Body> {
@@ -275,6 +332,10 @@ mod tests {
         }
         assert!(valid_code("5mqw-"));
         assert!(!valid_code("a/b"));
+        assert!(valid_key("ls/abcde/examplesecret123"));
+        for key in ["ls/abcde", "ls/a/b/c", "ls//x", "a/b"] {
+            assert!(!valid_key(key), "{key}");
+        }
     }
 
     #[test]

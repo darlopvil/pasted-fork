@@ -28,6 +28,19 @@ pub struct State {
     pub modified_text: Option<String>,
     /// A number as text, or nothing when the author hides it.
     pub views_text: Option<Value>,
+    /// Whether the author shows their name.
+    pub display_ownership: Option<bool>,
+    pub premium_user_data: Option<Owner>,
+    /// The secret of a private article's link, which its API needs too.
+    pub link_sharing_secret: Option<String>,
+}
+
+#[derive(Deserialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Owner {
+    pub user_name: Option<String>,
+    /// The author's profile, as a path on JustPaste.
+    pub user_link: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -120,8 +133,9 @@ fn replace(element: ElementRef) -> Option<String> {
     ))
 }
 
-/// The path of a JustPaste article address, if it is one.
-pub fn article_path(url: &str) -> Option<&str> {
+/// The article an address on JustPaste points to, as its path there: `{path}`,
+/// or `ls/{path}/{secret}` for a private article's link.
+pub fn article_key(url: &str) -> Option<String> {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
@@ -130,7 +144,7 @@ pub fn article_path(url: &str) -> Option<&str> {
         return None;
     }
     let path = path.split(['?', '#']).next().unwrap_or_default();
-    super::valid_path(path).then_some(path)
+    super::valid_key(path).then(|| path.to_string())
 }
 
 /// Links to JustPaste articles stay on this site; the ones it wraps in its
@@ -156,8 +170,8 @@ fn link(href: &str) -> Option<String> {
             }
         }
     }
-    if let Some(path) = article_path(href) {
-        return Some(format!("/justpaste/{path}"));
+    if let Some(key) = article_key(href) {
+        return Some(format!("/justpaste/{key}"));
     }
     for scheme in ["https://", "http://"] {
         if let Some(code) = href.strip_prefix(&format!("{scheme}jpst.it/"))
@@ -175,6 +189,24 @@ fn link(href: &str) -> Option<String> {
 fn date(text: &Option<String>) -> Option<String> {
     let date = DateTime::parse_from_rfc3339(text.as_deref()?).ok()?;
     Some(date.to_utc().format("%Y-%m-%d %H:%M UTC").to_string())
+}
+
+/// The author, when they show their name.
+pub fn author(state: &State) -> Option<(String, Option<String>)> {
+    if state.display_ownership != Some(true) {
+        return None;
+    }
+    let owner = state.premium_user_data.as_ref()?;
+    let name = owner.user_name.as_deref()?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let url = owner
+        .user_link
+        .as_deref()
+        .filter(|link| link.starts_with("/u/"))
+        .map(|link| format!("https://justpaste.it{link}"));
+    Some((name.to_string(), url))
 }
 
 /// Short facts about the article: dates and views.
@@ -231,6 +263,7 @@ mod tests {
         assert_eq!(article.title, "Prueba Pasted JustPaste");
         assert_eq!(article.state.is_captcha_required, None);
         assert_eq!(article.state.expire_after_read, Some(false));
+        assert_eq!(author(&article.state), None);
         assert_eq!(
             meta(&article.state),
             [
@@ -283,6 +316,35 @@ mod tests {
     }
 
     #[test]
+    fn private_link_and_author() {
+        let page = r#"<title>Prueba E - JustPaste.it</title><script>
+      window.article = {"id":12345678};
+      window.barOptions = {"displayOwnership":true,"premiumUserData":{"avatar":"\/static\/img\/avatar60.png","userName":"ExampleUser","userLink":"\/u\/ExampleUser"},"visibilityLevel":"private","isExpired":false,"linkSharingUrl":"https:\/\/justpaste.it\/ls\/abcde\/examplesecret123","linkSharingSecret":"examplesecret123"};
+</script><div id="articleContent"><p>Paste privado de prueba.</p></div>"#;
+        let article = parse(page).unwrap();
+        assert_eq!(
+            article.state.link_sharing_secret.as_deref(),
+            Some("examplesecret123")
+        );
+        assert_eq!(
+            author(&article.state),
+            Some((
+                "ExampleUser".to_string(),
+                Some("https://justpaste.it/u/ExampleUser".to_string())
+            ))
+        );
+        assert_eq!(
+            article.body.as_deref(),
+            Some("<p>Paste privado de prueba.</p>")
+        );
+        let hidden = State {
+            display_ownership: Some(false),
+            ..article.state
+        };
+        assert_eq!(author(&hidden), None);
+    }
+
+    #[test]
     fn api_content() {
         assert_eq!(
             clean_fragment(
@@ -314,7 +376,12 @@ mod tests {
             link("https://example.org/x").as_deref(),
             Some("https://example.org/x")
         );
-        assert_eq!(article_path("https://justpaste.it/a/b"), None);
-        assert_eq!(article_path("https://notjustpaste.it/a"), None);
+        assert_eq!(
+            link("https://justpaste.it/ls/abcde/examplesecret123").as_deref(),
+            Some("/justpaste/ls/abcde/examplesecret123")
+        );
+        assert_eq!(article_key("https://justpaste.it/a/b"), None);
+        assert_eq!(article_key("https://justpaste.it/ls/a"), None);
+        assert_eq!(article_key("https://notjustpaste.it/a"), None);
     }
 }
