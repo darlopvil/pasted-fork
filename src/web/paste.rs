@@ -64,7 +64,7 @@ fn build(root: ElementRef, preserve: bool) -> Vec<Line> {
 
 /// Splits text into plain text and the web addresses in it, made links:
 /// upstream sites often turn them into links with a script.
-fn linkify(text: &str) -> Vec<Span> {
+pub fn linkify(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut plain = String::new();
     let mut rest = text;

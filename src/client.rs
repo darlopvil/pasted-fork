@@ -208,6 +208,19 @@ impl Session {
         .await
     }
 
+    /// Gets a JSON answer from a web API.
+    pub async fn get_json(&self, url: &str) -> Result<Reply, ClientError> {
+        let url = url.to_owned();
+        self.send(move |agent, cookie| {
+            let request = agent.get(&url).header("Accept", "application/json");
+            match cookie {
+                Some(cookie) => request.header("Cookie", cookie).call(),
+                None => request.call(),
+            }
+        })
+        .await
+    }
+
     pub async fn post_form(
         &self,
         url: &str,

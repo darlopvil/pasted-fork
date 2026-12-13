@@ -31,6 +31,7 @@ const HOSTS: &[&str] = &[
     "i.redd.it",
     "jpcdn.it",
     "media.discordapp.net",
+    "pastes-io-attachments.s3.us-west-004.backblazeb2.com",
     "raw.githubusercontent.com",
     "te.legra.ph",
     "telegra.ph",
