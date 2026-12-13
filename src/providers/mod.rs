@@ -10,6 +10,7 @@ pub mod controlc;
 pub mod justpaste;
 pub mod keeplinks;
 pub mod pastebin;
+pub mod pastee;
 pub mod pastelink;
 pub mod pastesio;
 pub mod rentry;
@@ -20,6 +21,7 @@ pub fn router(db: Db) -> Result<Router, Box<dyn std::error::Error>> {
         .merge(controlc::router()?)
         .merge(justpaste::router()?)
         .merge(keeplinks::router()?)
+        .merge(pastee::router()?)
         .merge(pastesio::router()?)
         .merge(pastelink::router(&db)?)
         .merge(rentry::router()?)
