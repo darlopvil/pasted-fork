@@ -19,4 +19,10 @@ FROM alpine:latest
 COPY --from=builder /usr/local/bin/pasted-release /usr/local/bin/pasted/pasted
 
 WORKDIR /usr/local/bin/pasted
+
+# Busybox's wget comes with Alpine. The check asks /healthz, which never
+# reaches upstream sites.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/healthz" || exit 1
+
 CMD ["./pasted"]
