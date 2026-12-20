@@ -3,7 +3,7 @@
 {% block seo %}
 <meta name="author" content="{{ author.username }}">
 <meta name="description" content="{{ container.content | truncate(length=160) }}">
-<meta name="keywords" content="{{ tags }}">
+<meta name="keywords" content="{{ tags | join(sep=", ") }}">
 <meta name="robots" content="index, follow">
 
 <meta name="og:title" content="{{ title }}">
@@ -20,7 +20,9 @@
     <meta name="article:modified_time" content="{{ date | format_date }}">
 {% endif %}
 <meta name="article:section" content="{{ container.category }}">
-<meta name="article:tag" content="{{ tags }}">
+{% for tag in tags %}
+<meta name="article:tag" content="{{ tag }}">
+{% endfor %}
 
 <meta name="twitter:card" content="summary">
 <meta name="twitter:site" content="@pasted">
@@ -133,8 +135,8 @@
             {% endif %}
             <span>{{ rating }} ⭐</span> |
             <span>{{ views }} 👁️</span> |
-            <span>{{ expire }} ⏰</span> |
-            <span>{{ tags }}</span>
+            <span>{{ expire }} ⏰</span>
+            {% if tags %}| <span>{{ tags | join(sep=", ") }} 🏷️</span>{% endif %}
         </div>
     </div>
 

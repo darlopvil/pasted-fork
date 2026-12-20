@@ -448,6 +448,55 @@ mod tests {
         assert!(is_locked(&dom));
     }
 
+    fn view_with_tags(tags: &str) -> String {
+        let dom = Html::parse_document(&format!(
+            r##"<html><head><meta property="og:url" content="https://pastebin.com/abcd1234"></head><body>
+            <div class="post-view">
+                <div class="info-top"><h1>Example.cs</h1></div>
+                <div class="tags">{tags}</div>
+                <div class="username"><a href="/u/someone">someone</a></div>
+                <div class="date"><span title="Thursday 2nd of May 2024 10:05:29 AM CDT">May 2nd, 2024</span></div>
+                <div class="visits">148</div>
+                <div class="expire">Never</div>
+                <div class="highlighted-code">
+                    <div class="top-buttons"><div class="left"><a href="/archive/csharp" class="btn -small h_800">C#</a> 6.64 KB</div></div>
+                    <div class="source csharp"><ol><li><div>using System;</div></li></ol></div>
+                </div>
+                <div title="Comments"><a href="#comments">0</a></div>
+            </div></body></html>"##
+        ));
+        let paste = Paste::from_html(&dom).expect("a paste");
+        crate::web::render::safe_render_template("pastebin/view.html", &paste)
+            .expect("template renders")
+    }
+
+    #[test]
+    fn tags_show_as_a_list() {
+        let html = view_with_tags(
+            r#"<a href="/tags/winforms">WinForms</a><a href="/tags/dpi">DPI-aware "sizing"</a>"#,
+        );
+        assert!(
+            html.contains("| <span>WinForms, DPI-aware &quot;sizing&quot; 🏷️</span>"),
+            "{html}"
+        );
+        assert!(html.contains(
+            r#"<meta name="keywords" content="WinForms, DPI-aware &quot;sizing&quot;">"#
+        ));
+        assert!(html.contains(r#"<meta name="article:tag" content="WinForms">"#));
+        assert!(
+            html.contains(r#"<meta name="article:tag" content="DPI-aware &quot;sizing&quot;">"#)
+        );
+        assert!(!html.contains("[&quot;"), "{html}");
+    }
+
+    #[test]
+    fn no_tags_no_brackets() {
+        let html = view_with_tags("");
+        assert!(!html.contains("🏷️"), "{html}");
+        assert!(!html.contains("[]"), "{html}");
+        assert!(!html.contains(r#"name="article:tag""#));
+    }
+
     #[test]
     fn test_is_burn() {
         let dom = Html::parse_document(
