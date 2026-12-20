@@ -133,12 +133,6 @@ impl Client {
         .await
     }
 
-    pub async fn get_bytes(&self, url: &str) -> Result<Vec<u8>, ClientError> {
-        let url = url.to_owned();
-        self.run_blocking(move |agent| Ok(agent.get(&url).call()?.body_mut().read_to_vec()?))
-            .await
-    }
-
     // `Html` is not `Send`, so the document is downloaded on the blocking pool
     // and parsed here.
     pub async fn get_html(&self, url: &str) -> Result<Html, ClientError> {
@@ -451,18 +445,6 @@ mod tests {
         let client = Client::for_provider("pastebin").expect("client");
         match client.get_string("https://pastebin.com").await {
             Ok(response) => assert!(response.contains("Pastebin.com")),
-            Err(_) => {
-                // Network failures are acceptable in tests
-                println!("Network request failed (expected in some environments)");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_get_bytes() {
-        let client = Client::for_provider("pastebin").expect("client");
-        match client.get_bytes("https://pastebin.com").await {
-            Ok(response) => assert!(!response.is_empty()),
             Err(_) => {
                 // Network failures are acceptable in tests
                 println!("Network request failed (expected in some environments)");

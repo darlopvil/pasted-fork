@@ -1,3 +1,10 @@
+//! Pastebin's user icons, shown through this site so the visitor's browser
+//! never talks to pastebin.com.
+//!
+//! As with the other media of this frontend, nothing is cached on the
+//! server: each icon is fetched when asked for, and browsers may keep it
+//! for 7 days.
+
 use axum::{
     Router,
     body::Body,
@@ -10,10 +17,16 @@ use axum::{
 use crate::{
     providers::pastebin::constants::URL,
     state::AppState,
-    web::error::{Error, ErrorSource, render_error},
+    web::error::{Error, ErrorSource, construct_error, render_error},
 };
 
+/// Where earlier versions kept every icon they fetched, without a limit.
+const OLD_CACHE: &str = "icons";
+
 pub fn get_router(state: AppState) -> Router {
+    if let Err(err) = state.db.drop_tree(OLD_CACHE) {
+        eprintln!("pastebin: couldn't remove the old icon cache: {err}");
+    }
     Router::new()
         .route("/guest.png", routing::get(guest))
         .route("/{id0}/{id1}/{id2}/{id3}", routing::get(icon))
@@ -35,102 +48,55 @@ async fn guest() -> Result<Response<Body>, Response<Body>> {
         })
 }
 
+fn bad_path() -> Response<Body> {
+    render_error(Error::new(
+        StatusCode::BAD_REQUEST.as_u16(),
+        "Invalid image path".to_string(),
+        ErrorSource::Internal,
+    ))
+}
+
+/// The icon's path on pastebin.com, from `/imgs/{a}/{b}/{c}/{d}.jpg`: only
+/// numbers, as pastebin names them.
+fn icon_path(parts: [&str; 4]) -> Option<String> {
+    let [a, b, c, file] = parts;
+    let d = file.strip_suffix(".jpg")?;
+    let numeric =
+        |part: &str| (1..=20).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
+    [a, b, c, d]
+        .into_iter()
+        .all(numeric)
+        .then(|| format!("{a}/{b}/{c}/{d}"))
+}
+
 async fn icon(
     State(state): State<AppState>,
     Path((id0, id1, id2, id3)): Path<(String, String, String, String)>,
 ) -> Result<Response<Body>, Response<Body>> {
-    let id3 = id3
-        .split_once(".")
+    let path = icon_path([&id0, &id1, &id2, &id3]).ok_or_else(bad_path)?;
+    let reply = state
+        .client
+        .session(Vec::new())
+        .get(&format!("{URL}/cache/img/{path}.jpg"))
+        .await
+        .map_err(construct_error)?;
+    let content_type = reply
+        .content_type
+        .filter(|content_type| content_type.starts_with("image/"))
         .ok_or_else(|| {
             render_error(Error::new(
-                StatusCode::BAD_REQUEST.as_u16(),
-                "Invalid image path".to_string(),
-                ErrorSource::Internal,
+                StatusCode::BAD_GATEWAY.as_u16(),
+                "Pastebin didn't answer with an image".to_string(),
+                ErrorSource::Upstream,
             ))
-        })?
-        .0;
-
-    let path = format!("{id0}/{id1}/{id2}/{id3}");
-    let tree = state.db.open_tree("icons").map_err(|e| {
-        render_error(Error::new(
-            StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-            format!("Database error: {}", e),
-            ErrorSource::Internal,
-        ))
-    })?;
-
-    let icon = match tree.contains_key(&path) {
-        Ok(true) => {
-            match tree.get(&path) {
-                Ok(Some(data)) => data.to_vec(),
-                Ok(None) => {
-                    // Race condition - key was deleted between check and get
-                    match state
-                        .client
-                        .get_bytes(format!("{URL}/cache/img/{path}.jpg").as_str())
-                        .await
-                    {
-                        Ok(icon_data) => {
-                            let save_icon = icon_data.clone();
-                            tokio::spawn(async move {
-                                tree.insert(&path, save_icon).ok();
-                            });
-                            icon_data
-                        }
-                        Err(e) => {
-                            return Err(render_error(Error::new(
-                                StatusCode::BAD_GATEWAY.as_u16(),
-                                format!("Failed to fetch icon: {}", e),
-                                ErrorSource::Upstream,
-                            )));
-                        }
-                    }
-                }
-                Err(e) => {
-                    return Err(render_error(Error::new(
-                        StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                        format!("Database read error: {}", e),
-                        ErrorSource::Internal,
-                    )));
-                }
-            }
-        }
-        Ok(false) => {
-            match state
-                .client
-                .get_bytes(format!("{URL}/cache/img/{path}.jpg").as_str())
-                .await
-            {
-                Ok(icon_data) => {
-                    let save_icon = icon_data.clone();
-                    tokio::spawn(async move {
-                        tree.insert(&path, save_icon).ok();
-                    });
-                    icon_data
-                }
-                Err(e) => {
-                    return Err(render_error(Error::new(
-                        StatusCode::BAD_GATEWAY.as_u16(),
-                        format!("Failed to fetch icon: {}", e),
-                        ErrorSource::Upstream,
-                    )));
-                }
-            }
-        }
-        Err(e) => {
-            return Err(render_error(Error::new(
-                StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                format!("Database check error: {}", e),
-                ErrorSource::Internal,
-            )));
-        }
-    };
+        })?;
 
     Response::builder()
         .status(200)
-        .header("Content-Type", "image/jpeg")
-        .header("Cache-Control", "public, max-age=31536000, immutable")
-        .body(Body::from(icon))
+        .header("Content-Type", content_type)
+        .header("Cache-Control", "public, max-age=604800")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(Body::from(reply.body))
         .map_err(|_e| {
             render_error(Error::new(
                 StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
@@ -160,31 +126,63 @@ mod tests {
         }
     }
 
+    #[test]
+    fn icon_paths() {
+        assert_eq!(
+            icon_path(["22", "20", "25", "10674139.jpg"]).as_deref(),
+            Some("22/20/25/10674139")
+        );
+        for parts in [
+            ["22", "20", "25", "10674139.png"],
+            ["22", "20", "25", "10674139"],
+            ["..", "20", "25", "1.jpg"],
+            ["22", "2a", "25", "1.jpg"],
+            ["22", "", "25", "1.jpg"],
+            ["22", "20", "25", ".jpg"],
+        ] {
+            assert_eq!(icon_path(parts), None, "{parts:?}");
+        }
+    }
+
     #[tokio::test]
-    async fn test_icon() {
+    async fn old_cache_is_removed() {
+        let db = sled::Config::new().temporary(true).open().expect("db");
+        db.open_tree(OLD_CACHE)
+            .expect("tree")
+            .insert("22/20/25/1", b"jpeg".to_vec())
+            .expect("insert");
         let state = AppState::new(
             crate::client::Client::for_provider("pastebin").expect("client"),
-            crate::state::open_db().expect("Failed to open icon cache"),
+            db.clone(),
+        );
+        let _router = get_router(state);
+        assert!(
+            !db.tree_names()
+                .iter()
+                .any(|name| name == OLD_CACHE.as_bytes())
+        );
+    }
+
+    #[tokio::test]
+    async fn bad_paths_are_refused_without_asking_pastebin() {
+        let state = AppState::new(
+            crate::client::Client::for_provider("pastebin").expect("client"),
+            sled::Config::new().temporary(true).open().expect("db"),
         );
         let response = icon(
-            State(state.clone()),
+            State(state),
             Path((
-                "22".to_string(),
+                "..".to_string(),
                 "20".to_string(),
                 "25".to_string(),
-                "10674139.jpg".to_string(),
+                "1.jpg".to_string(),
             )),
         )
         .await;
-
-        // The test should handle both success and expected failures gracefully
-        match response {
-            Ok(resp) => assert_eq!(resp.into_response().status(), 200),
-            Err(err_resp) => {
-                // Accept network failures in tests as expected
-                let status = err_resp.into_response().status();
-                assert!(status.is_client_error() || status.is_server_error());
-            }
-        }
+        let status = match response {
+            Ok(resp) => resp.into_response().status(),
+            Err(resp) => resp.into_response().status(),
+        };
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }
