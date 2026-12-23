@@ -1,5 +1,8 @@
 use std::env;
-use tokio::net::TcpListener;
+use tokio::{
+    net::TcpListener,
+    signal::unix::{SignalKind, signal},
+};
 
 mod client;
 mod providers;
@@ -42,12 +45,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Listening at {}", addr);
 
     if let Err(e) = axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            match tokio::signal::ctrl_c().await {
-                Ok(_) => println!("Received shutdown signal"),
-                Err(e) => eprintln!("Failed to install CTRL+C signal handler: {}", e),
-            }
-        })
+        .with_graceful_shutdown(shutdown_signal())
         .await
     {
         eprintln!("Server error: {}", e);
@@ -56,4 +54,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("Shutting down");
     Ok(())
+}
+
+/// Waits for Ctrl+C or for SIGTERM, which is how Docker stops a container.
+async fn shutdown_signal() {
+    let mut terminate = match signal(SignalKind::terminate()) {
+        Ok(terminate) => terminate,
+        Err(e) => {
+            eprintln!("Failed to listen for SIGTERM: {}", e);
+            return std::future::pending().await;
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate.recv() => {}
+    }
+    println!("Received shutdown signal");
 }

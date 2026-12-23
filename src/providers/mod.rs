@@ -16,6 +16,23 @@ pub mod pastesio;
 pub mod rentry;
 pub mod telegraph;
 
+/// Where a link opens here, given its host and the parts of its path.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    [
+        controlc::open,
+        justpaste::open,
+        keeplinks::open,
+        pastebin::open,
+        pastee::open,
+        pastelink::open,
+        pastesio::open,
+        rentry::open,
+        telegraph::open,
+    ]
+    .iter()
+    .find_map(|open| open(host, path))
+}
+
 pub fn router(db: Db) -> Result<Router, Box<dyn std::error::Error>> {
     Ok(Router::new()
         .merge(controlc::router()?)

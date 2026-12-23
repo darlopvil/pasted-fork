@@ -11,7 +11,7 @@ COPY . .
 # out of target/ in the same step.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/src/pasted/target \
-    cargo build --release --features include_templates \
+    cargo build --release --locked --features include_templates \
     && cp target/release/pasted /usr/local/bin/pasted-release
 
 FROM alpine:latest

@@ -37,6 +37,18 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
         .with_state(Client::for_provider("telegraph")?))
 }
 
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match path {
+        [page]
+            if matches!(host, "telegra.ph" | "graph.org" | "te.legra.ph") && valid_path(page) =>
+        {
+            Some(format!("/telegraph/{page}"))
+        }
+        _ => None,
+    }
+}
+
 fn valid_path(path: &str) -> bool {
     (1..=255).contains(&path.len())
         && path

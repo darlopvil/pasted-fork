@@ -54,6 +54,18 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
         .with_state(Client::for_provider("justpaste")?))
 }
 
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match (host, path) {
+        ("jpst.it", [code]) if valid_code(code) => Some(format!("/jpst/{code}")),
+        ("justpaste.it", [_] | ["ls", _, _]) => {
+            let key = path.join("/");
+            valid_key(&key).then(|| local(&key))
+        }
+        _ => None,
+    }
+}
+
 fn valid_path(path: &str) -> bool {
     (1..=64).contains(&path.len())
         && path

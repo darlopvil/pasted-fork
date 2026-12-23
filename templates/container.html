@@ -46,25 +46,21 @@
         overflow: auto;
     }
 
-    .desktop-buttons {
-        display: block;
-    }
-
-    .mobile-buttons {
-        display: none;
-    }
-
-    .mobile-buttons select {
-        padding: 5px;
-    }
-
+    /* On narrow screens the buttons go under the facts. */
     @media (max-width: 650px) {
-        .desktop-buttons {
-            display: none;
+        .container-top {
+            height: auto;
+            flex-wrap: wrap;
+            padding: 5px 10px;
         }
 
-        .mobile-buttons {
-            display: block;
+        .container-top-right > * {
+            margin-left: 0;
+        }
+
+        .buttons > a {
+            display: inline-block;
+            padding: 5px 5px 5px 0;
         }
     }
 
@@ -99,7 +95,6 @@
             {% set button_names = [
                 "Raw",
                 "Download",
-                "Clone",
                 "Embed",
                 "Print",
                 "View"
@@ -107,22 +102,15 @@
             {% set button_links = [
                 "/raw/" ~ container.id,
                 "/dl/" ~ container.id,
-                "/clone/" ~ container.id,
                 "/embed/" ~ container.id,
                 "/print/" ~ container.id,
                 "/" ~ container.id
             ] %}
-            <div class="desktop-buttons">
+            <div class="buttons">
                 {% for i in range(end=button_names|length) %}
                 <a href="{{ button_links[i] }}" title="{{ button_names[i] }}">{{ button_names[i] }}</a>
                 {% endfor %}
             </div>
-            <select class="mobile-buttons" onchange="window.location.href = this.value" value="choose">
-                <option value="choose">Choose</option>
-                {% for i in range(end=button_names|length) %}
-                <option value="{{ button_links[i] }}">{{ button_names[i] }}</option>
-                {% endfor %}
-            </select>
         </div>
         {% endif %}
     </div>

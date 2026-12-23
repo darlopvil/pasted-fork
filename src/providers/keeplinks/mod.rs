@@ -26,6 +26,7 @@ use crate::{
         gone::{self, Gone},
         links::{self, Links},
         render::{create_html_response, safe_render_template},
+        security,
         unsupported::{self, Unsupported},
         visitor,
     },
@@ -69,6 +70,16 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
             routing::get(captcha_audio),
         )
         .with_state(state))
+}
+
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match path {
+        [page, id] if host == "keeplinks.org" => {
+            Link::new(page.to_string(), id.to_string()).map(|link| link.local())
+        }
+        _ => None,
+    }
 }
 
 /// A link, validated so it can only point at a keeplinks.org link page.
@@ -373,7 +384,7 @@ async fn media(
         Ok(reply) => reply,
         Err(err) => return error::construct_error(err),
     };
-    let Some(content_type) = reply.content_type.filter(|t| t.starts_with(kind)) else {
+    let Some(content_type) = reply.content_type.filter(|t| security::is_media(t, kind)) else {
         return unexpected();
     };
     let jar = store(jar, link, &session, stored.form);
@@ -382,8 +393,8 @@ async fn media(
         [
             (header::CONTENT_TYPE, content_type),
             (header::CACHE_CONTROL, "no-store".to_string()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],
+        [(header::CONTENT_SECURITY_POLICY, security::MEDIA)],
         reply.body,
     )
         .into_response()

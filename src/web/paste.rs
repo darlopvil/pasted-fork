@@ -58,27 +58,30 @@ fn build(root: ElementRef, preserve: bool) -> Vec<Line> {
         preserve,
         ..Builder::default()
     };
-    builder.walk(*root);
+    builder.walk(*root, 0);
     builder.finish()
 }
 
 /// Splits text into plain text and the web addresses in it, made links:
 /// upstream sites often turn them into links with a script.
+///
+/// It reads the text once, so its cost grows with the length of the text
+/// whatever the text says.
 pub fn linkify(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut plain = String::new();
     let mut rest = text;
-    while let Some(start) = [rest.find("https://"), rest.find("http://")]
-        .into_iter()
-        .flatten()
-        .min()
-    {
+    while let Some(start) = rest.find("http") {
         plain.push_str(&rest[..start]);
         let candidate = &rest[start..];
         let scheme = if candidate.starts_with("https://") {
             8
-        } else {
+        } else if candidate.starts_with("http://") {
             7
+        } else {
+            plain.push_str("http");
+            rest = &candidate[4..];
+            continue;
         };
         let mut end = candidate
             .find(|c: char| {
@@ -86,17 +89,15 @@ pub fn linkify(text: &str) -> Vec<Span> {
             })
             .unwrap_or(candidate.len());
         // Leave out punctuation that ends the sentence rather than the address.
+        let opened = candidate[..end].matches('(').count();
+        let mut closed = candidate[..end].matches(')').count();
         while let Some(last) = candidate[..end].chars().last() {
-            let url = &candidate[..end];
-            let unbalanced = match last {
-                ')' => url.matches('(').count() < url.matches(')').count(),
-                _ => false,
-            };
-            if matches!(last, '.' | ',' | ';' | ':' | '!' | '?') || unbalanced {
-                end -= last.len_utf8();
-            } else {
+            if last == ')' && closed > opened {
+                closed -= 1;
+            } else if !matches!(last, '.' | ',' | ';' | ':' | '!' | '?') {
                 break;
             }
+            end -= last.len_utf8();
         }
         if end <= scheme {
             // Just "https://": not an address.
@@ -130,6 +131,10 @@ fn web_link(href: &str) -> Option<String> {
     let href = href.trim();
     (href.starts_with("https://") || href.starts_with("http://")).then(|| href.to_string())
 }
+
+/// How deep elements may be nested before only their text is kept: without a
+/// limit, thousands of nested tags overflow the stack and end the process.
+const MAX_DEPTH: usize = 200;
 
 /// Elements that end the current line.
 const BLOCKS: &[&str] = &[
@@ -167,7 +172,7 @@ struct Builder {
 }
 
 impl Builder {
-    fn walk(&mut self, node: NodeRef<Node>) {
+    fn walk(&mut self, node: NodeRef<Node>, depth: usize) {
         for child in node.children() {
             match child.value() {
                 Node::Text(text) => self.text_node(text),
@@ -177,6 +182,12 @@ impl Builder {
                         continue;
                     }
                     match name {
+                        _ if depth >= MAX_DEPTH => {
+                            let text: String = ElementRef::wrap(child)
+                                .map(|element| element.text().collect())
+                                .unwrap_or_default();
+                            self.text_node(&text);
+                        }
                         "br" => self.newline(),
                         "a" => {
                             let text: String = ElementRef::wrap(child)
@@ -205,15 +216,15 @@ impl Builder {
                         }
                         _ if PARAGRAPHS.contains(&name) => {
                             self.blank_line();
-                            self.walk(child);
+                            self.walk(child, depth + 1);
                             self.blank_line();
                         }
                         _ if BLOCKS.contains(&name) => {
                             self.end_line();
-                            self.walk(child);
+                            self.walk(child, depth + 1);
                             self.end_line();
                         }
-                        _ => self.walk(child),
+                        _ => self.walk(child, depth + 1),
                     }
                 }
                 _ => {}
@@ -338,6 +349,32 @@ mod tests {
         let doc = Html::parse_fragment(&format!("<div id=\"x\">{html}</div>"));
         let selector = Selector::parse("#x").unwrap();
         lines_from(doc.select(&selector).next().unwrap())
+    }
+
+    #[test]
+    fn deep_nesting_keeps_the_text_and_the_process() {
+        let work = || lines(&format!("{}deep", "<div>".repeat(3000)));
+        let lines = std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(work)
+            .expect("thread")
+            .join()
+            .expect("no overflow");
+        assert_eq!(lines, vec![vec![text("deep")]]);
+    }
+
+    #[test]
+    fn hostile_text_is_read_in_no_time() {
+        // Each of these took from seconds to minutes when the cost grew with
+        // the square of the length.
+        let start = std::time::Instant::now();
+        assert_eq!(linkify(&"http://a ".repeat(100_000)).len(), 200_000);
+        assert_eq!(
+            linkify(&format!("http://a{}", ")".repeat(1_000_000))).len(),
+            2
+        );
+        assert_eq!(linkify(&"http".repeat(250_000)).len(), 1);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
     }
 
     fn text(t: &str) -> Span {

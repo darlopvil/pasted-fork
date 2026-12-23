@@ -36,6 +36,14 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
         .with_state(Client::for_provider("pastesio")?))
 }
 
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match path {
+        [slug] if host == "pastes.io" && valid_slug(slug) => Some(local(slug)),
+        _ => None,
+    }
+}
+
 fn valid_slug(slug: &str) -> bool {
     (1..=100).contains(&slug.len())
         && slug

@@ -64,6 +64,7 @@
     <h2>New in this fork</h2>
     <ul>
         <li>Eight more sites besides Pastebin.</li>
+        <li>A home page that opens a link of any of them.</li>
         <li>Password-protected pastes on pastelink and keeplinks, and keeplinks' own captcha, which you solve yourself.</li>
         <li>Content warnings on rentry, and JustPaste pastes deleted once read, which are only read when you ask.</li>
         <li>Images and videos go through this server, from an exact list of allowed hosts. Media from anywhere else is a link that never loads on its own.</li>
@@ -75,10 +76,14 @@
     <h2>Fixed from the original</h2>
     <ul>
         <li>Pastebin answered with Cloudflare 403 errors, and pastes failed to load.</li>
-        <li>The home page used undefined values.</li>
         <li>Paste tags showed as raw brackets instead of a list.</li>
         <li>User icons piled up on the server without limit.</li>
         <li>One slow site could stall the whole server.</li>
+    </ul>
+
+    <h2>Removed from the original</h2>
+    <ul>
+        <li>Creating pastes on Pastebin: Cloudflare only lets browsers with JavaScript send them.</li>
     </ul>
 
     <h2>Privacy</h2>

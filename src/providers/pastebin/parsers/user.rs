@@ -143,7 +143,10 @@ impl FromHtml for User {
             .replace("/cache/img/", "/imgs/");
 
         let website = safe_select(&parent, &SELECTOR_WEB)
-            .and_then(|e| e.value().attr("href").map(|s| s.to_owned()));
+            .and_then(|e| e.value().attr("href"))
+            // Only web links: never `javascript:` and the like.
+            .filter(|href| href.starts_with("https://") || href.starts_with("http://"))
+            .map(str::to_owned);
 
         let location =
             safe_select(&parent, &SELECTOR_LOCATION).map(|e| e.text().collect::<String>());

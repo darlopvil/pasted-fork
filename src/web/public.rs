@@ -59,7 +59,7 @@ async fn robots() -> Result<Response<Body>, Response<Body>> {
     Response::builder()
         .status(200)
         .header("Content-Type", "text/plain")
-        .header("Cache-Control", "public, max-age=31536000, immutable")
+        .header("Cache-Control", "public, max-age=86400")
         .body(Body::from(include_bytes!("assets/robots.txt").to_vec()))
         .map_err(|_e| {
             render_error(Error::new(

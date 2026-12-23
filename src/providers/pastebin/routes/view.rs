@@ -12,19 +12,22 @@ use crate::{
         error::{self, Error as PasteError, ErrorSource},
         gone::{self, Gone},
         render::{create_html_response, safe_render_template},
+        security,
     },
 };
 use axum::{
     Form, Json, Router,
     body::Body,
     extract::{Path, State},
-    response::{IntoResponse, Response},
+    http::header,
+    response::{IntoResponse, Redirect, Response},
     routing,
 };
+use scraper::Html;
 use serde::{Deserialize, Serialize};
 
 // Helper function to safely parse paste from HTML
-fn parse_paste_safe(dom: &scraper::Html) -> Result<Paste, Response<Body>> {
+fn parse_paste_safe(dom: &Html) -> Result<Paste, Response<Body>> {
     Paste::from_html(dom).map_err(|e| {
         error::render_error(PasteError::new(
             500,
@@ -56,6 +59,7 @@ struct Page {
 struct LockScreen {
     id: String,
     burn: bool,
+    error: Option<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -86,7 +90,7 @@ async fn view_raw(State(state): State<AppState>, Path(id): Path<String>) -> impl
     match content {
         Ok(content) => match Response::builder()
             .status(200)
-            .header("Content-Type", "text/plain")
+            .header("Content-Type", "text/plain; charset=utf-8")
             .body(Body::from(content))
         {
             Ok(response) => response,
@@ -122,7 +126,7 @@ async fn view_download(State(state): State<AppState>, Path(id): Path<String>) ->
     match content {
         Ok(content) => match Response::builder()
             .status(200)
-            .header("Content-Type", "text/plain")
+            .header("Content-Type", "text/plain; charset=utf-8")
             .header(
                 "Content-Disposition",
                 format!("attachment; filename=\"{id}.txt\""),
@@ -161,25 +165,9 @@ async fn view_print(State(state): State<AppState>, Path(id): Path<String>) -> im
     }
 }
 
-async fn view_clone(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
-    let dom = state.client.get_html(format!("{URL}/{id}").as_str()).await;
-
-    match dom {
-        Ok(dom) => {
-            let paste = match parse_paste_safe(&dom) {
-                Ok(p) => p,
-                Err(e) => return e,
-            };
-            match safe_render_template("pastebin/post.html", &paste) {
-                Ok(rendered) => match create_html_response(rendered, 200) {
-                    Ok(response) => response,
-                    Err(app_err) => error::render_error(PasteError::from(app_err)),
-                },
-                Err(app_err) => error::render_error(PasteError::from(app_err)),
-            }
-        }
-        Err(err) => upstream_error(err, &id),
-    }
+/// Pastebin's address to write a copy of a paste: the text to copy is here.
+async fn view_clone(Path(id): Path<String>) -> Redirect {
+    Redirect::to(&format!("/{id}"))
 }
 
 async fn view_embed(Path(id): Path<String>) -> impl IntoResponse {
@@ -193,6 +181,13 @@ async fn view_embed(Path(id): Path<String>) -> impl IntoResponse {
     }
 }
 
+/// A script that writes `html` where it is included. The string is written as
+/// JSON, so nothing in a paste (quotes, backslashes, `\x3c`...) can end it or
+/// turn into markup on the page of whoever embeds it.
+fn document_write(html: &str) -> String {
+    format!("document.write({});", serde_json::Value::from(html))
+}
+
 async fn view_embed_js(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
     let dom = state.client.get_html(format!("{URL}/{id}").as_str()).await;
 
@@ -204,12 +199,10 @@ async fn view_embed_js(State(state): State<AppState>, Path(id): Path<String>) ->
             };
             match safe_render_template("pastebin/embed_iframe.html", &paste) {
                 Ok(rendered) => {
-                    let js_content =
-                        format!("document.write('{}');", rendered.replace('\'', "\\'"));
                     match Response::builder()
                         .status(200)
-                        .header("Content-Type", "text/javascript")
-                        .body(Body::from(js_content))
+                        .header("Content-Type", "text/javascript; charset=utf-8")
+                        .body(Body::from(document_write(&rendered)))
                     {
                         Ok(response) => response,
                         Err(e) => error::render_error(PasteError::new(
@@ -240,7 +233,12 @@ async fn view_embed_iframe(
             };
             match safe_render_template("pastebin/embed_iframe.html", &paste) {
                 Ok(rendered) => match create_html_response(rendered, 200) {
-                    Ok(response) => response,
+                    Ok(mut response) => {
+                        response
+                            .headers_mut()
+                            .insert(header::CONTENT_SECURITY_POLICY, security::EMBEDDED);
+                        response
+                    }
                     Err(app_err) => error::render_error(PasteError::from(app_err)),
                 },
                 Err(app_err) => error::render_error(PasteError::from(app_err)),
@@ -255,8 +253,11 @@ async fn view_locked(
     Path(id): Path<String>,
     Form(data): Form<Unlock>,
 ) -> impl IntoResponse {
-    let csrf = match state.client.get_html(format!("{URL}/{id}").as_str()).await {
-        Ok(dom) => paste::get_csrftoken(&dom).unwrap_or_default(),
+    // A session of their own, so what one visitor unlocks stays theirs.
+    let session = state.client.session(Vec::new());
+    let url = format!("{URL}/{id}");
+    let csrf = match session.get(&url).await {
+        Ok(reply) => paste::get_csrftoken(&Html::parse_document(&reply.text())).unwrap_or_default(),
         Err(err) => return upstream_error(err, &id),
     };
 
@@ -269,13 +270,12 @@ async fn view_locked(
         ("is_burn".to_string(), "1".to_string()),
     ];
 
-    let dom = state
-        .client
-        .post_html(format!("{URL}/{id}").as_str(), form)
-        .await;
-
-    match dom {
-        Ok(dom) => {
+    match session.post_form(&url, form).await {
+        Ok(reply) => {
+            let dom = Html::parse_document(&reply.text());
+            if paste::is_locked(&dom) {
+                return lock_screen(id, &dom, Some("Wrong password."));
+            }
             let paste = match parse_paste_safe(&dom) {
                 Ok(p) => p,
                 Err(e) => return e,
@@ -292,6 +292,17 @@ async fn view_locked(
     }
 }
 
+fn lock_screen(id: String, dom: &Html, error: Option<&'static str>) -> Response<Body> {
+    let page = LockScreen {
+        id,
+        burn: paste::is_burn(dom),
+        error,
+    };
+    safe_render_template("pastebin/locked.html", &page)
+        .and_then(|html| create_html_response(html, 200))
+        .unwrap_or_else(|app_err| error::render_error(PasteError::from(app_err)))
+}
+
 async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl IntoResponse {
     let dom = match state.client.get_html(format!("{URL}/{id}").as_str()).await {
         Ok(dom) => dom,
@@ -299,14 +310,7 @@ async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl Int
     };
 
     let rendered = if paste::is_locked(&dom) {
-        let lock_screen = LockScreen {
-            id,
-            burn: paste::is_burn(&dom),
-        };
-        match safe_render_template("pastebin/locked.html", &lock_screen) {
-            Ok(content) => content,
-            Err(app_err) => return error::render_error(PasteError::from(app_err)),
-        }
+        return lock_screen(id, &dom, None);
     } else if paste::is_burn(&dom) {
         let page = Page { id };
         match safe_render_template("pastebin/burn.html", &page) {
@@ -333,6 +337,34 @@ async fn view(State(state): State<AppState>, Path(id): Path<String>) -> impl Int
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_script_is_one_string() {
+        let html = "<p>it's \\x3cscript\\x3e \"</p>\n";
+        let script = document_write(html);
+        let json = script
+            .strip_prefix("document.write(")
+            .and_then(|rest| rest.strip_suffix(");"))
+            .expect("one call");
+        assert_eq!(serde_json::from_str::<String>(json).expect("json"), html);
+        assert!(!script.contains('\n'));
+        assert!(script.contains("\\\\x3cscript"));
+    }
+
+    #[test]
+    fn wrong_password_shows_the_form_again() {
+        let html = safe_render_template(
+            "pastebin/locked.html",
+            &LockScreen {
+                id: "abc".to_string(),
+                burn: false,
+                error: Some("Wrong password."),
+            },
+        )
+        .expect("template renders");
+        assert!(html.contains("Wrong password."));
+        assert!(html.contains("name=\"password\""));
+    }
 
     #[test]
     fn removed_paste_gets_the_gone_page() {

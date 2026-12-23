@@ -1,12 +1,23 @@
 use axum::http::Response;
 use axum_extra::extract::cookie::Cookie;
 use scraper::Html;
-use std::{env, fmt, sync::Mutex, time::Duration};
+use std::{
+    env, fmt,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::sync::Semaphore;
 use ureq::{Agent, Body, Proxy, config::IpFamily};
+
+/// Requests one provider may have in flight; the rest wait their turn. Each
+/// may hold up to 10 MB in memory, so without a limit a flood of them could
+/// use it all up.
+const MAX_REQUESTS: usize = 16;
 
 #[derive(Clone)]
 pub struct Client {
     agent: Agent,
+    slots: Arc<Semaphore>,
 }
 
 #[derive(Debug)]
@@ -80,55 +91,30 @@ impl Client {
             None => println!("{provider}: upstream requests go direct"),
         }
 
-        Ok(Self { agent })
+        Ok(Self {
+            agent,
+            slots: Arc::new(Semaphore::new(MAX_REQUESTS)),
+        })
     }
 
-    /// Runs a blocking `ureq` call on tokio's blocking thread pool, so slow
-    /// upstream responses never stall the async runtime's worker threads.
-    async fn run_blocking<T, F>(&self, call: F) -> Result<T, ClientError>
-    where
-        F: FnOnce(&Agent) -> Result<T, ClientError> + Send + 'static,
-        T: Send + 'static,
-    {
-        on_blocking_pool(self.agent.clone(), call).await
+    #[cfg(test)]
+    pub fn connect_directly(&mut self) {
+        self.agent = Agent::new_with_config(Agent::config_builder().proxy(None).build());
     }
 
     /// Starts a [`Session`] holding only the given cookies.
     pub fn session(&self, cookies: Vec<(String, String)>) -> Session {
         Session {
             agent: Agent::new_with_config(self.agent.config().clone()),
+            slots: self.slots.clone(),
             cookies: Mutex::new(cookies),
         }
     }
 
-    pub async fn post_response(
-        &self,
-        url: &str,
-        form: Vec<(String, String)>,
-    ) -> Result<Response<Body>, ClientError> {
-        let url = url.to_owned();
-        self.run_blocking(move |agent| Ok(agent.post(&url).send_form(form)?))
-            .await
-    }
-
     pub async fn get_string(&self, url: &str) -> Result<String, ClientError> {
         let url = url.to_owned();
-        self.run_blocking(move |agent| Ok(agent.get(&url).call()?.body_mut().read_to_string()?))
-            .await
-    }
-
-    pub async fn post_string(
-        &self,
-        url: &str,
-        form: Vec<(String, String)>,
-    ) -> Result<String, ClientError> {
-        let url = url.to_owned();
-        self.run_blocking(move |agent| {
-            Ok(agent
-                .post(&url)
-                .send_form(form)?
-                .body_mut()
-                .read_to_string()?)
+        on_blocking_pool(&self.agent, &self.slots, move |agent| {
+            Ok(agent.get(&url).call()?.body_mut().read_to_string()?)
         })
         .await
     }
@@ -138,26 +124,28 @@ impl Client {
     pub async fn get_html(&self, url: &str) -> Result<Html, ClientError> {
         self.get_string(url).await.map(|s| Html::parse_document(&s))
     }
-
-    pub async fn post_html(
-        &self,
-        url: &str,
-        form: Vec<(String, String)>,
-    ) -> Result<Html, ClientError> {
-        self.post_string(url, form)
-            .await
-            .map(|s| Html::parse_document(&s))
-    }
 }
 
-async fn on_blocking_pool<T, F>(agent: Agent, call: F) -> Result<T, ClientError>
+/// Runs a blocking `ureq` call on tokio's blocking thread pool, so slow
+/// upstream responses never stall the async runtime's worker threads.
+async fn on_blocking_pool<T, F>(
+    agent: &Agent,
+    slots: &Arc<Semaphore>,
+    call: F,
+) -> Result<T, ClientError>
 where
     F: FnOnce(&Agent) -> Result<T, ClientError> + Send + 'static,
     T: Send + 'static,
 {
-    tokio::task::spawn_blocking(move || call(&agent))
-        .await
-        .map_err(|e| ClientError::IoError(std::io::Error::other(e)))?
+    let agent = agent.clone();
+    // Kept until the call ends, even if the visitor has left by then.
+    let slot = slots.clone().acquire_owned().await;
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        call(&agent)
+    })
+    .await
+    .map_err(|e| ClientError::IoError(std::io::Error::other(e)))?
 }
 
 /// An upstream answer kept whole, whatever its status.
@@ -189,6 +177,7 @@ impl Reply {
 /// with every request, so a session must only talk to one site.
 pub struct Session {
     agent: Agent,
+    slots: Arc<Semaphore>,
     cookies: Mutex<Vec<(String, String)>>,
 }
 
@@ -285,7 +274,7 @@ impl Session {
                     .join("; ")
             })
         };
-        let (reply, set_cookies) = on_blocking_pool(self.agent.clone(), move |agent| {
+        let (reply, set_cookies) = on_blocking_pool(&self.agent, &self.slots, move |agent| {
             let response = call(agent, cookie);
             // Cookies travel in `self.cookies`; keep the agent's own jar empty
             // so it never adds any of its own.

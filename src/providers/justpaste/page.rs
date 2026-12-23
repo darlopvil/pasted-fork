@@ -69,6 +69,9 @@ fn assigned<T: for<'de> Deserialize<'de>>(html: &str, name: &str) -> Option<T> {
 
 /// Reads an article page, or `None` if it isn't one.
 pub fn parse(html: &str) -> Option<Article> {
+    if rich::too_deep(html) {
+        return None;
+    }
     let state: State = assigned(html, "barOptions")?;
     let id = assigned::<ArticleRef>(html, "article").map(|article| article.id);
     let doc = Html::parse_document(html);
@@ -93,6 +96,9 @@ pub fn parse(html: &str) -> Option<Article> {
 
 /// Article HTML as JustPaste's API sends it, rebuilt as safe HTML.
 pub fn clean_fragment(html: &str) -> String {
+    if rich::too_deep(html) {
+        return String::new();
+    }
     let doc = Html::parse_fragment(&format!("<div id=\"justpaste-root\">{html}</div>"));
     doc.select(&Selector::parse("#justpaste-root").unwrap())
         .next()
@@ -147,29 +153,40 @@ pub fn article_key(url: &str) -> Option<String> {
     super::valid_key(path).then(|| path.to_string())
 }
 
+/// How many `/redirect/` links may be inside one another.
+const MAX_REDIRECTS: usize = 3;
+
+/// What follows `/redirect/` in a link JustPaste wrapped: `{article}/{target}`.
+fn redirect_target(href: &str) -> Option<&str> {
+    HOSTS.iter().find_map(|host| {
+        ["https://", "http://"].iter().find_map(|scheme| {
+            href.strip_prefix(scheme)?
+                .strip_prefix(host)?
+                .strip_prefix("/redirect/")
+        })
+    })
+}
+
 /// Links to JustPaste articles stay on this site; the ones it wraps in its
 /// `/redirect/` go straight to their target; full-size images go through
 /// the media proxy.
 fn link(href: &str) -> Option<String> {
-    let absolute;
-    let href = if href.starts_with('/') && !href.starts_with("//") {
-        absolute = format!("https://justpaste.it{href}");
-        absolute.as_str()
+    let mut href = if href.starts_with('/') && !href.starts_with("//") {
+        format!("https://justpaste.it{href}")
     } else {
-        href
+        href.to_string()
     };
-    for host in HOSTS {
-        for scheme in ["https://", "http://"] {
-            if let Some(rest) = href.strip_prefix(&format!("{scheme}{host}/redirect/")) {
-                let (_, target) = rest.split_once('/')?;
-                let target = percent_decode(target);
-                if target.starts_with("https://") || target.starts_with("http://") {
-                    return link(&target);
-                }
-                return None;
-            }
+    let mut unwrapped = 0;
+    while let Some(rest) = redirect_target(&href) {
+        let target = percent_decode(rest.split_once('/')?.1);
+        let web = target.starts_with("https://") || target.starts_with("http://");
+        unwrapped += 1;
+        if !web || unwrapped > MAX_REDIRECTS {
+            return None;
         }
+        href = target;
     }
+    let href = href.as_str();
     if let Some(key) = article_key(href) {
         return Some(format!("/justpaste/{key}"));
     }
@@ -255,6 +272,20 @@ mod tests {
 <div class="youTubePlayer" data-player-url="https://www.youtube.com/watch?v=jNQXAC9IVRw"><a href="https://www.youtube.com/watch?v=jNQXAC9IVRw">video</a></div>
 <p style="color:red" onclick="alert(1)">Texto rojo con onclick</p>
 </div></body></html>"#;
+
+    #[test]
+    fn redirects_inside_redirects_are_limited() {
+        let wrapped = |times: usize| {
+            format!(
+                "{}https://example.com/",
+                "https://justpaste.it/redirect/a/".repeat(times)
+            )
+        };
+        assert_eq!(link(&wrapped(1)).as_deref(), Some("https://example.com/"));
+        assert_eq!(link(&wrapped(3)).as_deref(), Some("https://example.com/"));
+        assert_eq!(link(&wrapped(4)), None);
+        assert_eq!(link(&wrapped(50_000)), None);
+    }
 
     #[test]
     fn article() {

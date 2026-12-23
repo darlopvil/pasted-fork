@@ -68,6 +68,11 @@ pub struct Options<'a> {
     pub fold_images: bool,
 }
 
+/// How deep elements may be nested. Real pages stay far below; without a
+/// limit, a page made of thousands of nested tags overflows the stack, which
+/// ends the whole process.
+const MAX_DEPTH: usize = 200;
+
 /// Tags written as they are (with the attributes below).
 const TAGS: &[&str] = &[
     "a",
@@ -131,6 +136,50 @@ const DROPPED: &[&str] = &[
 /// Tags without content or closing tag.
 const VOID: &[&str] = &["br", "hr", "img"];
 
+/// Whether a page has so many tags open at once that just reading it would
+/// take seconds or minutes: the parser's cost grows with the square of the
+/// nesting. A quick count, without parsing.
+pub fn too_deep(html: &str) -> bool {
+    const LIMIT: usize = 5000;
+    let mut open: usize = 0;
+    for tag in html.split('<').skip(1) {
+        let bytes = tag.as_bytes();
+        match bytes.first() {
+            Some(b'/') => open = open.saturating_sub(1),
+            Some(first) if first.is_ascii_alphabetic() => {
+                let name = tag
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .next()
+                    .unwrap_or_default();
+                let alone = matches!(
+                    name,
+                    "area"
+                        | "base"
+                        | "br"
+                        | "col"
+                        | "embed"
+                        | "hr"
+                        | "img"
+                        | "input"
+                        | "link"
+                        | "meta"
+                        | "source"
+                        | "track"
+                        | "wbr"
+                ) || tag.split('>').next().is_some_and(|tag| tag.ends_with('/'));
+                if !alone {
+                    open += 1;
+                }
+            }
+            _ => {}
+        }
+        if open > LIMIT {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -149,17 +198,17 @@ pub fn escape(text: &str) -> String {
 /// Rebuilds the content of `root` (not `root` itself) as safe HTML.
 pub fn sanitize(root: ElementRef, options: &Options) -> String {
     let mut out = String::new();
-    write_children(*root, options, &mut out);
+    write_children(*root, options, 0, &mut out);
     out
 }
 
-fn write_children(node: NodeRef<Node>, options: &Options, out: &mut String) {
+fn write_children(node: NodeRef<Node>, options: &Options, depth: usize, out: &mut String) {
     for child in node.children() {
         match child.value() {
             Node::Text(text) => out.push_str(&escape(text)),
             Node::Element(_) => {
                 if let Some(element) = ElementRef::wrap(child) {
-                    write_element(element, options, out);
+                    write_element(element, options, depth + 1, out);
                 }
             }
             _ => {}
@@ -167,10 +216,17 @@ fn write_children(node: NodeRef<Node>, options: &Options, out: &mut String) {
     }
 }
 
-fn write_element(element: ElementRef, options: &Options, out: &mut String) {
+fn write_element(element: ElementRef, options: &Options, depth: usize, out: &mut String) {
     let value = element.value();
     let name = value.name();
     if DROPPED.contains(&name) || value.classes().any(|c| options.skip_classes.contains(&c)) {
+        return;
+    }
+    if depth > MAX_DEPTH {
+        // Too deep to keep the markup: only its text.
+        for text in element.text() {
+            out.push_str(&escape(text));
+        }
         return;
     }
     if let Some(html) = (options.replace)(element) {
@@ -187,7 +243,7 @@ fn write_element(element: ElementRef, options: &Options, out: &mut String) {
     }
     if !TAGS.contains(&name) {
         // Unknown tags are unwrapped: their content stays.
-        write_children(*element, options, out);
+        write_children(*element, options, depth, out);
         return;
     }
 
@@ -202,7 +258,7 @@ fn write_element(element: ElementRef, options: &Options, out: &mut String) {
             }
             // A link that isn't kept is just its text.
             None => {
-                write_children(*element, options, out);
+                write_children(*element, options, depth, out);
                 return;
             }
         }
@@ -239,7 +295,7 @@ fn write_element(element: ElementRef, options: &Options, out: &mut String) {
     if VOID.contains(&name) {
         return;
     }
-    write_children(*element, options, out);
+    write_children(*element, options, depth, out);
     out.push_str(&format!("</{name}>"));
 }
 
@@ -337,6 +393,30 @@ pub fn percent_decode(text: &str) -> String {
 mod tests {
     use super::*;
     use scraper::{Html, Selector};
+
+    #[test]
+    fn pages_too_deep_to_read_are_told_apart() {
+        assert!(too_deep(&"<div>".repeat(50_000)));
+        assert!(!too_deep(
+            &"<p class=\"a\">x<br>y</p><img src=\"/a\">".repeat(50_000)
+        ));
+        assert!(!too_deep(&"<path d=\"M0\"/>".repeat(50_000)));
+        assert!(!too_deep("a < b <!-- c --> <"));
+    }
+
+    #[test]
+    fn deep_nesting_keeps_the_text_and_the_process() {
+        // Half the stack of the server's threads, to leave no doubt.
+        let work = || clean(&format!("{}deep", "<div>".repeat(3000)), false);
+        let html = std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(work)
+            .expect("thread")
+            .join()
+            .expect("no overflow");
+        assert!(html.contains("deep"));
+        assert!(html.matches("<div>").count() <= MAX_DEPTH);
+    }
 
     fn clean(html: &str, fold_images: bool) -> String {
         let doc = Html::parse_fragment(&format!("<div id=\"root\">{html}</div>"));

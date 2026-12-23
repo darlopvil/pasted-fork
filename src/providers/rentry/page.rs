@@ -95,6 +95,9 @@ fn link(href: &str) -> Option<String> {
 }
 
 pub fn parse(html: &str, folded_images: bool) -> Page {
+    if rich::too_deep(html) {
+        return Page::Other;
+    }
     let doc = Html::parse_document(html);
 
     if let Some(content) = doc.select(&CONTENT).next() {

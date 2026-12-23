@@ -27,11 +27,10 @@ pub fn parse_date(date: &str) -> Result<i64, String> {
             .ok_or_else(|| format!("Invalid date format: {}", date))?;
         let end_index = start_index + 5;
 
-        if end_index > date.len() {
-            return Err(format!("Date string too short: {}", date));
+        match (date.get(..start_index), date.get(end_index..)) {
+            (Some(start), Some(end)) => format!("{start}{end}"),
+            _ => return Err(format!("Invalid date format: {}", date)),
         }
-
-        format!("{}{}", &date[..start_index], &date[end_index..])
     } else {
         date.to_owned()
     };

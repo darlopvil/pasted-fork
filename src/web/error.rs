@@ -25,107 +25,22 @@ pub struct Error {
     source: ErrorSource,
 }
 
-// Comprehensive application error type
+/// Why a page couldn't be built.
 #[derive(Debug)]
 pub enum AppError {
-    Client(ClientError),
     Template(tera::Error),
-    Database(sled::Error),
-    Io(std::io::Error),
     Server(String),
-    DateParse(chrono::ParseError),
-}
-
-impl std::fmt::Display for AppError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            AppError::Client(err) => write!(f, "Client error: {}", err),
-            AppError::Template(err) => write!(f, "Template error: {}", err),
-            AppError::Database(err) => write!(f, "Database error: {}", err),
-            AppError::Io(err) => write!(f, "IO error: {}", err),
-            AppError::Server(msg) => write!(f, "Server error: {}", msg),
-            AppError::DateParse(err) => write!(f, "Date parsing error: {}", err),
-        }
-    }
-}
-
-impl std::error::Error for AppError {}
-
-impl From<ClientError> for AppError {
-    fn from(err: ClientError) -> Self {
-        AppError::Client(err)
-    }
-}
-
-impl From<tera::Error> for AppError {
-    fn from(err: tera::Error) -> Self {
-        AppError::Template(err)
-    }
-}
-
-impl From<sled::Error> for AppError {
-    fn from(err: sled::Error) -> Self {
-        AppError::Database(err)
-    }
-}
-
-impl From<std::io::Error> for AppError {
-    fn from(err: std::io::Error) -> Self {
-        AppError::Io(err)
-    }
-}
-
-impl From<chrono::ParseError> for AppError {
-    fn from(err: chrono::ParseError) -> Self {
-        AppError::DateParse(err)
-    }
 }
 
 impl From<AppError> for Error {
     fn from(err: AppError) -> Self {
         match err {
-            AppError::Client(client_err) => Error::from(client_err),
-            AppError::Template(template_err) => Error::from(template_err),
-            AppError::Database(db_err) => Error {
-                status: StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                message: "Database operation failed".to_string(),
-                details: Some(db_err.to_string()),
-                stack_trace: if cfg!(debug_assertions) {
-                    Some(format!("{:?}", db_err))
-                } else {
-                    None
-                },
-                source: ErrorSource::Internal,
-            },
-            AppError::Io(io_err) => Error {
-                status: StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                message: "IO operation failed".to_string(),
-                details: Some(io_err.to_string()),
-                stack_trace: if cfg!(debug_assertions) {
-                    Some(format!("{:?}", io_err))
-                } else {
-                    None
-                },
-                source: ErrorSource::Internal,
-            },
-            AppError::Server(msg) => Error {
-                status: StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                message: msg,
-                details: None,
-                stack_trace: None,
-                source: ErrorSource::Internal,
-            },
-            AppError::DateParse(parse_err) => Error {
-                status: StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                message: "Date parsing failed".to_string(),
-                details: Some(parse_err.to_string()),
-                stack_trace: if cfg!(debug_assertions) {
-                    Some(format!("{:?}", parse_err))
-                } else {
-                    None
-                },
-                source: ErrorSource::Internal,
-            },
+            AppError::Template(err) => Error::from(err),
+            AppError::Server(message) => Error::new(
+                StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
+                message,
+                ErrorSource::Internal,
+            ),
         }
     }
 }

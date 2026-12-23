@@ -71,6 +71,14 @@ pub fn router(db: &Db) -> Result<Router, Box<dyn std::error::Error>> {
         .with_state(state))
 }
 
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match path {
+        [id] if host == "pastelink.net" && valid_id(id) => Some(local(id)),
+        _ => None,
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }

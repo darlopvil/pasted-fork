@@ -18,7 +18,7 @@ use axum::{
 use serde::Deserialize;
 use ureq::http::Uri;
 
-use crate::client::Client;
+use crate::{client::Client, web::security};
 
 /// Hosts the proxy serves images from.
 const HOSTS: &[&str] = &[
@@ -118,7 +118,7 @@ async fn proxy(State(client): State<Client>, Query(query): Query<ProxyQuery>) ->
             continue;
         }
         let Some(content_type) = reply.content_type.filter(|content_type| {
-            content_type.starts_with("image/") || content_type.starts_with("video/")
+            security::is_media(content_type, "image/") || security::is_media(content_type, "video/")
         }) else {
             return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE);
         };
@@ -126,8 +126,8 @@ async fn proxy(State(client): State<Client>, Query(query): Query<ProxyQuery>) ->
             [
                 (header::CONTENT_TYPE, content_type),
                 (header::CACHE_CONTROL, "public, max-age=604800".to_string()),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
             ],
+            [(header::CONTENT_SECURITY_POLICY, security::MEDIA)],
             reply.body,
         )
             .into_response();

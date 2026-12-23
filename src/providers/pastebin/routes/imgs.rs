@@ -17,7 +17,10 @@ use axum::{
 use crate::{
     providers::pastebin::constants::URL,
     state::AppState,
-    web::error::{Error, ErrorSource, construct_error, render_error},
+    web::{
+        error::{Error, ErrorSource, construct_error, render_error},
+        security,
+    },
 };
 
 /// Where earlier versions kept every icon they fetched, without a limit.
@@ -82,7 +85,7 @@ async fn icon(
         .map_err(construct_error)?;
     let content_type = reply
         .content_type
-        .filter(|content_type| content_type.starts_with("image/"))
+        .filter(|content_type| security::is_media(content_type, "image/"))
         .ok_or_else(|| {
             render_error(Error::new(
                 StatusCode::BAD_GATEWAY.as_u16(),
@@ -95,7 +98,7 @@ async fn icon(
         .status(200)
         .header("Content-Type", content_type)
         .header("Cache-Control", "public, max-age=604800")
-        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", security::MEDIA)
         .body(Body::from(reply.body))
         .map_err(|_e| {
             render_error(Error::new(

@@ -6,7 +6,10 @@ use std::sync::LazyLock;
 
 use scraper::{Html, Selector};
 
-use crate::web::paste::{Line, lines_from};
+use crate::web::{
+    paste::{Line, lines_from},
+    rich::too_deep,
+};
 
 fn selector(css: &str) -> Selector {
     Selector::parse(css).unwrap()
@@ -42,6 +45,9 @@ pub enum Page {
 }
 
 pub fn parse(html: &str) -> Page {
+    if too_deep(html) {
+        return Page::Other;
+    }
     let doc = Html::parse_document(html);
 
     if let Some(form) = doc.select(&ENTRY_FORM).next() {

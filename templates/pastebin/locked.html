@@ -10,6 +10,9 @@
 {% if burn %}
 <h2 id="burn">This paste will be burnt after read</h2>
 {% endif %}
+{% if error %}
+<p id="error">{{ error }}</p>
+{% endif %}
 <form method="post" action="/{{ id }}">
     <label for="password">Password:</label>
     <input type="password" name="password" placeholder="Password">

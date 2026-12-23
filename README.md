@@ -8,12 +8,11 @@ A fork of [Dragynfruit/pasted](https://github.com/dragynfruit/pasted) that reads
 
 ## Screenshots
 
-![Home](imgs/home.png)
 ![Paste](imgs/paste.png)
 
 ## Supported sites
 
-Replace the site's address with your instance's, as shown:
+Paste a link in the home page, or replace the site's address with your instance's, as shown:
 
 | Site | On the original site | On Pasted |
 | --- | --- | --- |
@@ -33,8 +32,10 @@ Some pastes can't be shown, and say why with a link to the original: those behin
 
 **Pastebin**
 - Fixed the Cloudflare 403s and the paste parsing that broke with them.
-- Fixed undefined template variables on the home page.
+- Creating pastes is gone: Cloudflare only lets browsers with JavaScript send them to Pastebin. The home page opens links instead.
 - Tags show as a list instead of raw brackets.
+- A wrong password asks again instead of showing an error.
+- The page menu and the print page no longer use JavaScript.
 - User icons are no longer cached on the server without limit: they are fetched when asked for, and browsers keep them for 7 days.
 
 **New sites**
@@ -48,6 +49,12 @@ Some pastes can't be shown, and say why with a link to the original: those behin
 - Optional outbound proxy for upstream requests, with a per-provider override, and a choice of IPv4 or IPv6.
 - Upstream requests run on the blocking thread pool, so a slow site doesn't stall the server.
 - `/healthz` and a Docker health check that never reach upstream sites.
+
+**Security**
+- Every answer has a strict Content-Security-Policy: no scripts, and nothing loaded from other sites. Relayed images are sandboxed, so an SVG can't run scripts here.
+- Hostile pastes (thousands of nested tags, text made to be slow to read) can't crash or stall the server.
+- Each provider has a limit of simultaneous upstream requests.
+- Addresses Pastebin couldn't have, such as the ones bots try, are answered here without asking Pastebin.
 
 **Build**
 - The image is built from source; there is no published image. Builds keep the crate registry and `target/` between runs.
@@ -71,7 +78,7 @@ It listens on port `3000` on `0.0.0.0`. `docker-compose.yml` and `.env` are kept
 | `PASTED_PROXY_<PROVIDER>` | The same for one provider (`PASTED_PROXY_PASTEBIN`...); empty means direct. |
 | `PASTELINK_LOGIN` | Optional pastelink.net account (its `pslkuid` cookie right after logging in), to show captcha and login pastes. |
 | `CONTROLC_SESSION` | Optional controlc.com session cookie, only used if controlc hides a paste from guests. |
-| `BANNER` | Optional HTML shown at the top of every page, written as is. |
+| `BANNER` | Optional HTML shown at the top of every page, written as is. Scripts and images from other sites are blocked in it. |
 
 `/healthz` answers `ok` while the server is up, for monitors. `/about` describes the fork and shows the instance's version and build.
 

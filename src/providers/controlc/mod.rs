@@ -57,6 +57,14 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
         .with_state(state))
 }
 
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match path {
+        [id] if host == "controlc.com" && valid_id(id) => Some(format!("/controlc/{id}")),
+        _ => None,
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }

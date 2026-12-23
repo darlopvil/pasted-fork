@@ -40,6 +40,16 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
         .with_state(Client::for_provider("pastee")?))
 }
 
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match path {
+        ["p", id] if matches!(host, "pastee.dev" | "paste.ee") && valid_id(id) => {
+            Some(format!("/pastee/{id}"))
+        }
+        _ => None,
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }

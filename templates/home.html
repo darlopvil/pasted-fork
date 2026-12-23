@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock title %}
+{% block head %}
+{{ super() }}
+<style>
+    #home {
+        max-width: 50rem;
+        margin: 0 auto;
+        padding: 2rem 1rem;
+        line-height: 1.5;
+    }
+
+    #post {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    #post input {
+        flex: 1;
+        min-width: 0;
+        font-size: 1rem;
+    }
+
+    #post button {
+        padding: 0.5rem 1.5rem;
+        font-size: 1rem;
+    }
+
+    #error {
+        color: #e53935;
+    }
+</style>
+{% endblock head %}
+{% block content %}
+<div id="home">
+    <h2><label for="url">Open a paste</label></h2>
+    <form action="/open" method="get" id="post">
+        <input type="text" inputmode="url" name="url" id="url" value="{{ url }}" maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://pastebin.com/..." required>
+        <button type="submit">Open</button>
+    </form>
+    {% if error %}
+    <p id="error">{{ error }}</p>
+    {% endif %}
+    <p>
+        Paste a link from Pastebin, controlc, pastelink, keeplinks, rentry, Telegraph, JustPaste, pastes.io or
+        Pastee, and read it here without JavaScript or trackers. <a href="/about">Supported addresses</a>.
+    </p>
+    <p>Pasted only reads pastes: it doesn't create them.</p>
+</div>
+{% endblock content %}

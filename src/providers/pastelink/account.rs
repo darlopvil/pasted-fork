@@ -7,6 +7,8 @@
 //! live in the cache database, updated after every request, and requests go
 //! one at a time so a token is never used twice.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use sled::{Db, Tree};
 use tokio::sync::Mutex;
@@ -82,7 +84,18 @@ impl Account {
     }
 
     /// Fetches `url` logged in, keeping the session and login token current.
-    pub async fn get(&self, url: &str) -> Result<Reply, ClientError> {
+    ///
+    /// It runs as a task of its own: a visitor who leaves cancels the request
+    /// they made, and a token used up but not saved would log the account out.
+    pub async fn get(self: &Arc<Self>, url: &str) -> Result<Reply, ClientError> {
+        let account = Arc::clone(self);
+        let url = url.to_owned();
+        tokio::spawn(async move { account.fetch(&url).await })
+            .await
+            .map_err(|e| ClientError::IoError(std::io::Error::other(e)))?
+    }
+
+    async fn fetch(&self, url: &str) -> Result<Reply, ClientError> {
         let _one_at_a_time = self.lock.lock().await;
         let mut state = self.state();
         let session = self.client.session(state.cookies.clone());
@@ -111,6 +124,38 @@ mod tests {
             Account::new(client(), &db(), String::new())
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    /// The visitor's request is dropped while pastelink answers with a new
+    /// token: the token has to be kept all the same.
+    #[tokio::test]
+    async fn a_visitor_leaving_doesnt_lose_the_token() {
+        use std::io::{Read, Write};
+        use std::time::Duration;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 2048]);
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nSet-Cookie: pslkuid=next; path=/\r\n\
+                  Content-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        });
+        // Straight to the test server, whatever proxy the environment sets.
+        let mut client = client();
+        client.connect_directly();
+        let account = Arc::new(Account::new(client, &db(), "seed".into()).unwrap().unwrap());
+
+        let visit = tokio::time::timeout(Duration::from_millis(50), account.get(&url)).await;
+        assert!(visit.is_err(), "the visitor left before the answer");
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(
+            account.state().cookies,
+            vec![("pslkuid".to_string(), "next".to_string())]
         );
     }
 

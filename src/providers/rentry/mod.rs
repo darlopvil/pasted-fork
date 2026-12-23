@@ -41,6 +41,14 @@ pub fn router() -> Result<Router, Box<dyn std::error::Error>> {
         .with_state(Client::for_provider("rentry")?))
 }
 
+/// Where a link of this site opens here.
+pub fn open(host: &str, path: &[&str]) -> Option<String> {
+    match path {
+        [id] if matches!(host, "rentry.co" | "rentry.org") && valid_id(id) => Some(local(id)),
+        _ => None,
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     (1..=100).contains(&id.len())
         && id
