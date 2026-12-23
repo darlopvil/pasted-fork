@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}About{% endblock title %}
+{% block head %}
+{{ super() }}
+<style>
+    #about {
+        max-width: 50rem;
+        margin: 0 auto;
+        padding: 0 1rem 1rem;
+        line-height: 1.5;
+    }
+
+    #about table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    #about th,
+    #about td {
+        border: 1px solid var(--background-secondary-color);
+        padding: 0.4rem 0.6rem;
+        text-align: left;
+        overflow-wrap: anywhere;
+    }
+
+    #about li {
+        margin-bottom: 0.3rem;
+    }
+</style>
+{% endblock head %}
+{% block content %}
+<div id="about">
+    <h2>About</h2>
+    <p>
+        A private frontend for Pastebin and other paste sites and link protectors. It works without JavaScript:
+        the server fetches each page and rebuilds it from scratch, so your browser never talks to the original site.
+    </p>
+    <p>
+        This is <a href="https://github.com/darlopvil/pasted-fork">pasted-fork</a>, a fork of
+        <a href="https://github.com/Dragynfruit/pasted">Pasted</a> by Dragynfruit, which only reads Pastebin.
+        Found a bug? <a href="https://github.com/darlopvil/pasted-fork/issues">Open an issue</a>.
+    </p>
+
+    <h2>Supported sites</h2>
+    <table>
+        <tr><th>Site</th><th>Original address</th><th>Here</th></tr>
+        <tr><td>Pastebin</td><td>pastebin.com/{id}</td><td>/{id}</td></tr>
+        <tr><td>controlc</td><td>controlc.com/{id}</td><td>/controlc/{id}</td></tr>
+        <tr><td>pastelink</td><td>pastelink.net/{id}</td><td>/pastelink/{id}</td></tr>
+        <tr><td>keeplinks</td><td>keeplinks.org/p{n}/{id}</td><td>/keeplinks/p{n}/{id}</td></tr>
+        <tr><td>rentry</td><td>rentry.co/{id}, rentry.org/{id}</td><td>/rentry/{id}</td></tr>
+        <tr><td>Telegraph</td><td>telegra.ph/{path}, graph.org/{path}, te.legra.ph/{path}</td><td>/telegraph/{path}</td></tr>
+        <tr><td rowspan="3">JustPaste</td><td>justpaste.it/{path}</td><td>/justpaste/{path}</td></tr>
+        <tr><td>justpaste.it/ls/{path}/{secret}</td><td>/justpaste/ls/{path}/{secret}</td></tr>
+        <tr><td>jpst.it/{code}</td><td>/jpst/{code}</td></tr>
+        <tr><td>pastes.io</td><td>pastes.io/{slug}</td><td>/pastesio/{slug}</td></tr>
+        <tr><td>Pastee</td><td>pastee.dev/p/{id}, paste.ee/p/{id}</td><td>/pastee/{id}</td></tr>
+    </table>
+    <p>
+        Pastes behind a captcha that needs JavaScript, or encrypted in the browser, can't be shown here: the page
+        says why and links to the original.
+    </p>
+
+    <h2>New in this fork</h2>
+    <ul>
+        <li>Eight more sites besides Pastebin.</li>
+        <li>Password-protected pastes on pastelink and keeplinks, and keeplinks' own captcha, which you solve yourself.</li>
+        <li>Content warnings on rentry, and JustPaste pastes deleted once read, which are only read when you ask.</li>
+        <li>Images and videos go through this server, from an exact list of allowed hosts. Media from anywhere else is a link that never loads on its own.</li>
+        <li>Deleted and expired pastes say so, with a link to the Wayback Machine.</li>
+        <li>Optional outbound proxy, for all sites or one by one, and a choice of IPv4 or IPv6.</li>
+        <li>A health check that never reaches the original sites.</li>
+    </ul>
+
+    <h2>Fixed from the original</h2>
+    <ul>
+        <li>Pastebin answered with Cloudflare 403 errors, and pastes failed to load.</li>
+        <li>The home page used undefined values.</li>
+        <li>Paste tags showed as raw brackets instead of a list.</li>
+        <li>User icons piled up on the server without limit.</li>
+        <li>One slow site could stall the whole server.</li>
+    </ul>
+
+    <h2>Privacy</h2>
+    <p>
+        This frontend doesn't collect any data. The only cookies it sets are encrypted and keep a captcha or a
+        password working for the link you unlocked.
+    </p>
+
+    <h2>This instance</h2>
+    <table>
+        <tr><th>Version</th><td>{{ version }}</td></tr>
+        <tr><th>Built</th><td>{{ build_date }}</td></tr>
+        <tr><th>Started</th><td>{{ start_date }}</td></tr>
+    </table>
+</div>
+{% endblock content %}

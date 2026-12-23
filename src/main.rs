@@ -13,7 +13,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let host = env::var("HOST").unwrap_or("0.0.0.0".to_string());
     let addr = format!("{}:{}", host, port);
 
-    web::info::DEPLOY_DATE.get_or_init(|| chrono::Local::now().to_rfc2822());
+    web::about::START_DATE.get_or_init(|| chrono::Local::now().to_rfc2822());
 
     let db = match state::open_db() {
         Ok(db) => db,

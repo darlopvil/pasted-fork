@@ -73,7 +73,7 @@ It listens on port `3000` on `0.0.0.0`. `docker-compose.yml` and `.env` are kept
 | `CONTROLC_SESSION` | Optional controlc.com session cookie, only used if controlc hides a paste from guests. |
 | `BANNER` | Optional HTML shown at the top of every page, written as is. |
 
-`/healthz` answers `ok` while the server is up, for monitors. `/info` shows the instance's version and build.
+`/healthz` answers `ok` while the server is up, for monitors. `/about` describes the fork and shows the instance's version and build.
 
 ## Privacy
 
